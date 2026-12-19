@@ -1,0 +1,236 @@
+"use client";
+
+import { useParams } from "next/navigation";
+import { useEffect } from "react";
+import { ModelSheet } from "@/components/ModelSheet";
+import { RunChart } from "@/components/RunChart";
+import { Tabs } from "@/components/Tabs";
+import {
+  Breadcrumb,
+  ErrorAlert,
+  Loading,
+  Panel,
+  RunStatusBadge,
+} from "@/components/ui";
+import { fmt, fmtDate, useResource } from "@/lib/client";
+import type { RunDetail, Variable } from "@/lib/types";
+
+export default function RunPage() {
+  const { id } = useParams<{ id: string }>();
+  const { data: run, error, reload } = useResource<RunDetail>(`/runs/${id}`);
+  const pending = run?.status === "queued" || run?.status === "running";
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setInterval(() => void reload(), 1000);
+    return () => clearInterval(timer);
+  }, [pending, reload]);
+  if (error) return <ErrorAlert error={error} />;
+  if (!run) return <Loading />;
+  return (
+    <div className="flex max-w-6xl flex-col gap-6">
+      <RunHeader run={run} />
+      <StatusBanner run={run} />
+      {run.warnings.length > 0 && (
+        <div role="note" className="rounded-md border border-warning p-3">
+          <p className="font-semibold text-warning">
+            <span aria-hidden="true">⚠ </span>Avertissements de domaine
+          </p>
+          <ul className="list-disc pl-5">
+            {run.warnings.map((w) => (
+              <li key={w.message}>{w.message}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {run.result && (
+        <Panel
+          title="Résultats"
+          actions={
+            <p className="flex gap-3 text-sm">
+              <a
+                className="text-primary underline"
+                href={`/api/runs/${run.id}/export.csv`}
+              >
+                CSV (virgule)
+              </a>
+              <a
+                className="text-primary underline"
+                href={`/api/runs/${run.id}/export.csv?sep=semicolon`}
+              >
+                CSV (point-virgule, Excel)
+              </a>
+            </p>
+          }
+        >
+          <div className="flex flex-col gap-8">
+            {groupByUnit(run.model.states).map((vars) => (
+              <RunChart
+                key={vars[0].unit}
+                result={run.result!}
+                variables={vars}
+                title={vars.map((v) => v.description).join(", ")}
+              />
+            ))}
+          </div>
+        </Panel>
+      )}
+      <Panel title="Traçabilité">
+        <Tabs
+          label="Détails du run"
+          tabs={[
+            { title: "Paramètres", content: <Inputs run={run} /> },
+            {
+              title: "Équations, hypothèses et limites",
+              content: <ModelSheet model={run.model} />,
+            },
+            { title: "Journal du solveur", content: <SolverLog run={run} /> },
+          ]}
+        />
+      </Panel>
+    </div>
+  );
+}
+
+function groupByUnit(states: Variable[]): Variable[][] {
+  const groups = new Map<string, Variable[]>();
+  for (const v of states)
+    groups.set(v.unit, [...(groups.get(v.unit) ?? []), v]);
+  return [...groups.values()];
+}
+
+function RunHeader({ run }: { run: RunDetail }) {
+  return (
+    <div>
+      <Breadcrumb
+        items={[
+          { label: "Projets", href: "/projets" },
+          { label: run.twin_name, href: `/jumeaux/${run.twin_id}` },
+          { label: `Scénario « ${run.scenario_name} »` },
+        ]}
+      />
+      <h1 className="text-2xl font-semibold">
+        Résultats du scénario « {run.scenario_name} »
+      </h1>
+      <p className="text-text-muted">
+        {run.model.title} · run du {fmtDate(run.queued_at)}
+      </p>
+    </div>
+  );
+}
+
+function StatusBanner({ run }: { run: RunDetail }) {
+  const r = run.solver_report;
+  const failed = run.status === "failed" || run.status === "timeout";
+  return (
+    <div
+      role={failed ? "alert" : "status"}
+      className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-border-subtle bg-surface p-3"
+    >
+      <RunStatusBadge status={run.status} />
+      {r && (
+        <span className="tabular text-text-muted">
+          méthode {r.method} · {r.steps} pas · {r.rhs_evaluations} évaluations
+          {run.cpu_seconds !== null &&
+            ` · ${run.cpu_seconds.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} s CPU`}
+        </span>
+      )}
+      {run.error && <span className="text-danger">{run.error}</span>}
+      {(run.status === "queued" || run.status === "running") && (
+        <span className="text-text-muted">Mise à jour automatique…</span>
+      )}
+    </div>
+  );
+}
+
+function Inputs({ run }: { run: RunDetail }) {
+  const rows = [
+    ...run.model.parameters.map((v) => ({
+      v,
+      x: run.inputs.parameters[v.name],
+      kind: "Paramètre",
+    })),
+    ...run.model.states.map((v) => ({
+      v,
+      x: run.inputs.initial_state[v.name],
+      kind: "Condition initiale",
+    })),
+  ];
+  const s = run.inputs.settings;
+  return (
+    <div className="flex flex-col gap-3 overflow-x-auto">
+      <table className="tabular w-full text-sm">
+        <caption className="sr-only">Valeurs utilisées pour ce run</caption>
+        <thead>
+          <tr className="text-left">
+            <th scope="col" className="px-2">
+              Grandeur
+            </th>
+            <th scope="col" className="px-2">
+              Type
+            </th>
+            <th scope="col" className="px-2 text-right">
+              Valeur
+            </th>
+            <th scope="col" className="px-2">
+              Unité
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ v, x, kind }) => (
+            <tr
+              key={`${kind}-${v.name}`}
+              className="border-t border-border-subtle"
+            >
+              <th scope="row" className="px-2 text-left font-normal">
+                {v.description}{" "}
+                <span className="font-mono text-xs">({v.name})</span>
+              </th>
+              <td className="px-2">{kind}</td>
+              <td className="px-2 text-right">{fmt(x)}</td>
+              <td className="px-2 font-mono text-xs">{v.unit}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>
+        Horizon {fmt((s.horizon_s ?? 0) / 3600)} h · méthode {s.method} ·
+        tolérances relative {s.rtol} et absolue {s.atol} · {s.n_points} points
+      </p>
+    </div>
+  );
+}
+
+function SolverLog({ run }: { run: RunDetail }) {
+  const r = run.solver_report;
+  return (
+    <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+      <dt>Modèle</dt>
+      <dd className="font-mono">
+        {run.model_id} {run.model_version}
+      </dd>
+      <dt>sim-core</dt>
+      <dd className="font-mono">{run.sim_core_version ?? "—"}</dd>
+      <dt>Empreinte</dt>
+      <dd className="font-mono break-all">{run.fingerprint ?? "—"}</dd>
+      {r && (
+        <>
+          <dt>Message du solveur</dt>
+          <dd lang="en" className="font-mono">
+            {r.message}
+          </dd>
+          <dt>Évaluations du jacobien</dt>
+          <dd className="tabular">{r.jacobian_evaluations}</dd>
+        </>
+      )}
+      <dt>Mis en file</dt>
+      <dd>{fmtDate(run.queued_at)}</dd>
+      {run.finished_at && (
+        <>
+          <dt>Terminé</dt>
+          <dd>{fmtDate(run.finished_at)}</dd>
+        </>
+      )}
+    </dl>
+  );
+}

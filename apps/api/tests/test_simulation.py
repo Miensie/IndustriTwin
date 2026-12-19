@@ -71,6 +71,7 @@ def test_run_result_is_identical_to_a_direct_sim_core_call(register: Register) -
     assert run["result"]["units"] == {"T": "K"}
     assert run["solver_report"]["steps"] > 0 and run["cpu_seconds"] >= 0
     assert run["model"]["equations"]  # la fiche du modèle accompagne le résultat
+    assert run["twin_name"] == "Cuve T-101" and run["scenario_name"] == "S"
 
 
 def test_domain_warnings_reach_the_result(register: Register) -> None:
@@ -129,6 +130,9 @@ def test_csv_export_has_units_and_all_points(register: Register) -> None:
     assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
     lines = r.text.strip().splitlines()
     assert lines[0] == "t [s];T [K]" and len(lines) == 12
+    assert lines[1].startswith("0,0;")  # virgule décimale pour Excel en français
+    plain = client.get(f"/api/runs/{pending['id']}/export.csv").text.splitlines()
+    assert plain[1].startswith("0.0,")
 
 
 def test_runs_are_limited_per_organization(register: Register) -> None:

@@ -1,0 +1,139 @@
+// Miroir des schémas de l'API (apps/api). À générer depuis OpenAPI quand l'API se stabilisera.
+export type Role = "owner" | "admin" | "engineer" | "analyst" | "viewer";
+
+export type Me = {
+  id: string;
+  email: string;
+  name: string;
+  active_organization_id: string | null;
+  memberships: {
+    organization_id: string;
+    organization_name: string;
+    role: Role;
+  }[];
+};
+
+export type Sector =
+  "plastics" | "pharma" | "food" | "brewing" | "chemical" | "other";
+
+export type Project = {
+  id: string;
+  name: string;
+  sector: Sector;
+  description: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Variable = {
+  name: string;
+  symbol: string;
+  unit: string;
+  description: string;
+  default: number;
+  bounds: [number | null, number | null];
+  valid_range: [number, number] | null;
+  illustrative_default: boolean;
+};
+
+export type ModelCard = {
+  id: string;
+  version: string;
+  title: string;
+  sector: string;
+  level: string;
+  summary: string;
+  equations: string[];
+  assumptions: string[];
+  limits: string[];
+  references: string[];
+  parameters: Variable[];
+  states: Variable[];
+  default_horizon_s: number;
+  default_method: string;
+};
+
+export type Version = {
+  id: string;
+  number: number;
+  model_id: string;
+  model_version: string;
+  parameters: Record<string, number>;
+  initial_state: Record<string, number>;
+  comment: string;
+  created_at: string;
+};
+
+export type Twin = {
+  id: string;
+  project_id: string;
+  name: string;
+  model_id: string;
+  created_at: string;
+  latest_version: Version;
+};
+
+export type TwinDetail = Twin & { versions: Version[]; model: ModelCard };
+
+export type SolverSettings = {
+  horizon_s: number | null;
+  method: string | null;
+  rtol: number;
+  atol: number;
+  n_points: number;
+};
+
+export type Scenario = {
+  id: string;
+  twin_version_id: string;
+  name: string;
+  overrides: Record<string, number>;
+  initial_state: Record<string, number>;
+  settings: SolverSettings;
+  created_at: string;
+};
+
+export type RunStatus =
+  "queued" | "running" | "succeeded" | "failed" | "timeout";
+
+export type RunSummary = {
+  id: string;
+  scenario_id: string;
+  status: RunStatus;
+  queued_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+};
+
+export type RunDetail = RunSummary & {
+  twin_id: string;
+  twin_name: string;
+  scenario_name: string;
+  model_id: string;
+  model_version: string;
+  inputs: {
+    parameters: Record<string, number>;
+    initial_state: Record<string, number>;
+    settings: SolverSettings;
+  };
+  sim_core_version: string | null;
+  fingerprint: string | null;
+  solver_report: {
+    method: string;
+    rtol: number;
+    atol: number;
+    steps: number;
+    rhs_evaluations: number;
+    jacobian_evaluations: number;
+    message: string;
+  } | null;
+  warnings: { variable: string; message: string }[];
+  result: {
+    time_s: number[];
+    series: Record<string, number[]>;
+    units: Record<string, string>;
+  } | null;
+  cpu_seconds: number | null;
+  model: ModelCard;
+};

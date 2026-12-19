@@ -116,6 +116,9 @@ class RunSummary(BaseModel):
 
 
 class RunDetail(RunSummary):
+    twin_id: uuid.UUID
+    twin_name: str
+    scenario_name: str
     model_id: str
     model_version: str
     inputs: dict[str, Any]
@@ -477,8 +480,13 @@ def list_runs(scenario_id: uuid.UUID, ctx: Viewer) -> list[RunSummary]:
 @router.get("/runs/{run_id}")
 def get_run(run_id: uuid.UUID, ctx: Viewer) -> RunDetail:
     r = _run(ctx, run_id)
+    scenario = _scenario(ctx, r.scenario_id)
+    twin = ctx.db.get_one(Twin, _version(ctx, scenario.twin_version_id).twin_id)
     return RunDetail(
         **_run_summary(r).model_dump(),
+        twin_id=twin.id,
+        twin_name=twin.name,
+        scenario_name=scenario.name,
         model_id=r.model_id,
         model_version=r.model_version,
         inputs=r.inputs,
@@ -506,10 +514,13 @@ def export_run_csv(
     buffer = io.StringIO()
     # Uniquement des nombres et des noms de variables issus de la bibliothèque : pas de risque
     # d'injection de formule à l'ouverture dans un tableur.
-    writer = csv.writer(buffer, delimiter=";" if sep == "semicolon" else ",")
+    semicolon = sep == "semicolon"
+    writer = csv.writer(buffer, delimiter=";" if semicolon else ",")
+    # Le format point-virgule vise Excel en français : virgule décimale.
+    num = (lambda x: repr(x).replace(".", ",")) if semicolon else repr
     writer.writerow(["t [s]", *(f"{n} [{units[n]}]" for n in names)])
     for i, t in enumerate(r.result["time_s"]):
-        writer.writerow([repr(t), *(repr(r.result["series"][n][i]) for n in names)])
+        writer.writerow([num(t), *(num(r.result["series"][n][i]) for n in names)])
     return Response(
         buffer.getvalue(),
         media_type="text/csv; charset=utf-8",

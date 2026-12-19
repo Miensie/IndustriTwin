@@ -1,0 +1,353 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useState } from "react";
+import { ModelSheet } from "@/components/ModelSheet";
+import {
+  QuantityFields,
+  draftIsValid,
+  parseDraft,
+  toDraft,
+  type Draft,
+} from "@/components/QuantityFields";
+import {
+  Breadcrumb,
+  Button,
+  ErrorAlert,
+  Field,
+  Loading,
+  Panel,
+  RunStatusBadge,
+  inputClass,
+  useSubmit,
+} from "@/components/ui";
+import { api, fmt, fmtDate, useResource } from "@/lib/client";
+import type {
+  Project,
+  RunSummary,
+  Scenario,
+  TwinDetail,
+  Version,
+} from "@/lib/types";
+
+const METHODS = ["RK45", "DOP853", "BDF", "Radau", "LSODA"];
+
+export default function StudioPage() {
+  const { id } = useParams<{ id: string }>();
+  const twin = useResource<TwinDetail>(`/twins/${id}`);
+  const scenarios = useResource<Scenario[]>(`/twins/${id}/scenarios`);
+  const { data: project } = useResource<Project>(
+    twin.data ? `/projects/${twin.data.project_id}` : null,
+  );
+  if (twin.error) return <ErrorAlert error={twin.error} />;
+  if (!twin.data || !scenarios.data) return <Loading />;
+  const t = twin.data;
+  const latest = t.latest_version;
+  return (
+    <div className="flex flex-col gap-6">
+      <div>
+        <Breadcrumb
+          items={[
+            { label: "Projets", href: "/projets" },
+            {
+              label: project?.name ?? "Projet",
+              href: `/projets/${t.project_id}`,
+            },
+            { label: `${t.name} · version ${latest.number}` },
+          ]}
+        />
+        <h1 className="text-2xl font-semibold">{t.name}</h1>
+        <p className="text-text-muted">
+          {t.model.title} · version {latest.number} du{" "}
+          {fmtDate(latest.created_at)}
+          {latest.comment && ` · « ${latest.comment} »`}
+        </p>
+      </div>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="flex flex-col gap-6">
+          {/* key : le formulaire repart des valeurs de la nouvelle version après enregistrement. */}
+          <VersionForm key={latest.id} twin={t} onSaved={twin.reload} />
+          <ScenarioForm
+            key={`s-${latest.id}`}
+            twin={t}
+            version={latest}
+            onCreated={scenarios.reload}
+          />
+          <Panel title="Scénarios et runs">
+            {scenarios.data.length === 0 ? (
+              <p>
+                Aucun scénario. Créez-en un ci-dessus pour lancer une
+                simulation.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-4">
+                {scenarios.data.map((s) => (
+                  <ScenarioItem key={s.id} scenario={s} versions={t.versions} />
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </div>
+        <aside aria-label="Fiche du modèle" className="flex flex-col gap-6">
+          <Panel title="Fiche du modèle">
+            <ModelSheet model={t.model} />
+          </Panel>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function VersionForm({
+  twin,
+  onSaved,
+}: {
+  twin: TwinDetail;
+  onSaved: () => Promise<void>;
+}) {
+  const v = twin.latest_version;
+  const [params, setParams] = useState<Draft>(toDraft(v.parameters));
+  const [state, setState] = useState<Draft>(toDraft(v.initial_state));
+  const [comment, setComment] = useState("");
+  const { pending, error, run } = useSubmit();
+  const valid =
+    draftIsValid(twin.model.parameters, params) &&
+    draftIsValid(twin.model.states, state);
+  return (
+    <Panel title={`Paramètres (version ${v.number})`}>
+      <form
+        className="flex flex-col gap-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(async () => {
+            await api<Version>(`/twins/${twin.id}/versions`, {
+              method: "POST",
+              body: {
+                parameters: parseDraft(params),
+                initial_state: parseDraft(state),
+                comment,
+              },
+            });
+            await onSaved();
+          });
+        }}
+      >
+        <ErrorAlert error={error} />
+        <QuantityFields
+          variables={twin.model.parameters}
+          draft={params}
+          onChange={setParams}
+        />
+        <fieldset className="flex flex-col gap-3">
+          <legend className="mb-2 font-semibold">Conditions initiales</legend>
+          <QuantityFields
+            variables={twin.model.states}
+            draft={state}
+            onChange={setState}
+          />
+        </fieldset>
+        <Field
+          label="Commentaire de version (facultatif)"
+          hint="Ce qui change et pourquoi : il apparaîtra dans l'historique."
+        >
+          {(p) => (
+            <input
+              {...p}
+              maxLength={500}
+              className={inputClass}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+            />
+          )}
+        </Field>
+        <div>
+          <Button type="submit" disabled={pending || !valid}>
+            Enregistrer la version {v.number + 1}
+          </Button>
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+function ScenarioForm({
+  twin,
+  version,
+  onCreated,
+}: {
+  twin: TwinDetail;
+  version: Version;
+  onCreated: () => Promise<void>;
+}) {
+  const router = useRouter();
+  const [params, setParams] = useState<Draft>(toDraft(version.parameters));
+  const [name, setName] = useState("Référence");
+  const [horizonH, setHorizonH] = useState(
+    String(twin.model.default_horizon_s / 3600),
+  );
+  const [method, setMethod] = useState(twin.model.default_method);
+  const { pending, error, run } = useSubmit();
+  const valid =
+    draftIsValid(twin.model.parameters, params) &&
+    Number(horizonH.replace(",", ".")) > 0;
+  return (
+    <Panel title={`Nouveau scénario sur la version ${version.number}`}>
+      <form
+        className="flex flex-col gap-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const values = parseDraft(params);
+          // Seules les valeurs modifiées sont enregistrées : le scénario reste lisible.
+          const overrides = Object.fromEntries(
+            Object.entries(values).filter(
+              ([k, x]) => x !== version.parameters[k],
+            ),
+          );
+          void run(async () => {
+            const s = await api<Scenario>(
+              `/twin-versions/${version.id}/scenarios`,
+              {
+                method: "POST",
+                body: {
+                  name,
+                  overrides,
+                  settings: {
+                    horizon_s: Number(horizonH.replace(",", ".")) * 3600,
+                    method,
+                  },
+                },
+              },
+            );
+            await onCreated();
+            const r = await api<RunSummary>(`/scenarios/${s.id}/runs`, {
+              method: "POST",
+            });
+            router.push(`/runs/${r.id}`);
+          });
+        }}
+      >
+        <ErrorAlert error={error} />
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Nom du scénario">
+            {(p) => (
+              <input
+                {...p}
+                required
+                maxLength={200}
+                className={inputClass}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Horizon (h)">
+            {(p) => (
+              <input
+                {...p}
+                inputMode="decimal"
+                required
+                className={`${inputClass} tabular`}
+                value={horizonH}
+                onChange={(e) => setHorizonH(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field
+            label="Méthode d'intégration"
+            hint={`Par défaut pour ce modèle : ${twin.model.default_method}.`}
+          >
+            {(p) => (
+              <select
+                {...p}
+                className={inputClass}
+                value={method}
+                onChange={(e) => setMethod(e.target.value)}
+              >
+                {METHODS.map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            )}
+          </Field>
+        </div>
+        <details>
+          <summary className="cursor-pointer font-medium">
+            Modifier des paramètres pour ce scénario
+          </summary>
+          <div className="mt-4">
+            <QuantityFields
+              variables={twin.model.parameters}
+              draft={params}
+              onChange={setParams}
+            />
+          </div>
+        </details>
+        <div>
+          <Button type="submit" disabled={pending || !valid}>
+            <span aria-hidden="true">▶</span> Créer et simuler
+          </Button>
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+function ScenarioItem({
+  scenario,
+  versions,
+}: {
+  scenario: Scenario;
+  versions: Version[];
+}) {
+  const router = useRouter();
+  const runs = useResource<RunSummary[]>(`/scenarios/${scenario.id}/runs`);
+  const { pending, error, run } = useSubmit();
+  const number = versions.find(
+    (v) => v.id === scenario.twin_version_id,
+  )?.number;
+  const changes = Object.entries(scenario.overrides);
+  return (
+    <li className="rounded-md border border-border-subtle p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="font-semibold">{scenario.name}</h3>
+          <p className="text-text-muted">
+            Version {number} ·{" "}
+            {changes.length === 0
+              ? "paramètres de la version"
+              : changes.map(([k, x]) => `${k} = ${fmt(x)}`).join(", ")}
+          </p>
+        </div>
+        <Button
+          variant="secondary"
+          disabled={pending}
+          onClick={() =>
+            void run(async () => {
+              const r = await api<RunSummary>(
+                `/scenarios/${scenario.id}/runs`,
+                { method: "POST" },
+              );
+              router.push(`/runs/${r.id}`);
+            })
+          }
+        >
+          <span aria-hidden="true">▶</span> Relancer
+        </Button>
+      </div>
+      <ErrorAlert error={error} />
+      {runs.data && runs.data.length > 0 && (
+        <ul className="mt-2 flex flex-col gap-1">
+          {runs.data.slice(0, 5).map((r) => (
+            <li key={r.id} className="flex flex-wrap gap-3">
+              <RunStatusBadge status={r.status} />
+              <Link href={`/runs/${r.id}`} className="text-primary underline">
+                Run du {fmtDate(r.queued_at)}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
