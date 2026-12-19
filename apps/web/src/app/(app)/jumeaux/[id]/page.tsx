@@ -111,9 +111,11 @@ function VersionForm({
   const [state, setState] = useState<Draft>(toDraft(v.initial_state));
   const [comment, setComment] = useState("");
   const { pending, error, run } = useSubmit();
+  // Un modèle stationnaire n'a pas de conditions initiales.
+  const timeBased = twin.model.axis === "time";
   const valid =
     draftIsValid(twin.model.parameters, params) &&
-    draftIsValid(twin.model.states, state);
+    (!timeBased || draftIsValid(twin.model.states, state));
   return (
     <Panel title={`Paramètres (version ${v.number})`}>
       <form
@@ -125,7 +127,7 @@ function VersionForm({
               method: "POST",
               body: {
                 parameters: parseDraft(params),
-                initial_state: parseDraft(state),
+                initial_state: timeBased ? parseDraft(state) : {},
                 comment,
               },
             });
@@ -139,14 +141,16 @@ function VersionForm({
           draft={params}
           onChange={setParams}
         />
-        <fieldset className="flex flex-col gap-3">
-          <legend className="mb-2 font-semibold">Conditions initiales</legend>
-          <QuantityFields
-            variables={twin.model.states}
-            draft={state}
-            onChange={setState}
-          />
-        </fieldset>
+        {timeBased && (
+          <fieldset className="flex flex-col gap-3">
+            <legend className="mb-2 font-semibold">Conditions initiales</legend>
+            <QuantityFields
+              variables={twin.model.states}
+              draft={state}
+              onChange={setState}
+            />
+          </fieldset>
+        )}
         <Field
           label="Commentaire de version (facultatif)"
           hint="Ce qui change et pourquoi : il apparaîtra dans l'historique."
@@ -188,9 +192,11 @@ function ScenarioForm({
   );
   const [method, setMethod] = useState(twin.model.default_method);
   const { pending, error, run } = useSubmit();
+  // Horizon et méthode d'intégration n'ont de sens que pour un modèle dynamique.
+  const timeBased = twin.model.axis === "time";
   const valid =
     draftIsValid(twin.model.parameters, params) &&
-    Number(horizonH.replace(",", ".")) > 0;
+    (!timeBased || Number(horizonH.replace(",", ".")) > 0);
   return (
     <Panel title={`Nouveau scénario sur la version ${version.number}`}>
       <form
@@ -212,10 +218,12 @@ function ScenarioForm({
                 body: {
                   name,
                   overrides,
-                  settings: {
-                    horizon_s: Number(horizonH.replace(",", ".")) * 3600,
-                    method,
-                  },
+                  settings: timeBased
+                    ? {
+                        horizon_s: Number(horizonH.replace(",", ".")) * 3600,
+                        method,
+                      }
+                    : {},
                 },
               },
             );
@@ -241,35 +249,39 @@ function ScenarioForm({
               />
             )}
           </Field>
-          <Field label="Horizon (h)">
-            {(p) => (
-              <input
-                {...p}
-                inputMode="decimal"
-                required
-                className={`${inputClass} tabular`}
-                value={horizonH}
-                onChange={(e) => setHorizonH(e.target.value)}
-              />
-            )}
-          </Field>
-          <Field
-            label="Méthode d'intégration"
-            hint={`Par défaut pour ce modèle : ${twin.model.default_method}.`}
-          >
-            {(p) => (
-              <select
-                {...p}
-                className={inputClass}
-                value={method}
-                onChange={(e) => setMethod(e.target.value)}
+          {timeBased && (
+            <>
+              <Field label="Horizon (h)">
+                {(p) => (
+                  <input
+                    {...p}
+                    inputMode="decimal"
+                    required
+                    className={`${inputClass} tabular`}
+                    value={horizonH}
+                    onChange={(e) => setHorizonH(e.target.value)}
+                  />
+                )}
+              </Field>
+              <Field
+                label="Méthode d'intégration"
+                hint={`Par défaut pour ce modèle : ${twin.model.default_method}.`}
               >
-                {METHODS.map((m) => (
-                  <option key={m}>{m}</option>
-                ))}
-              </select>
-            )}
-          </Field>
+                {(p) => (
+                  <select
+                    {...p}
+                    className={inputClass}
+                    value={method}
+                    onChange={(e) => setMethod(e.target.value)}
+                  >
+                    {METHODS.map((m) => (
+                      <option key={m}>{m}</option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            </>
+          )}
         </div>
         <details>
           <summary className="cursor-pointer font-medium">

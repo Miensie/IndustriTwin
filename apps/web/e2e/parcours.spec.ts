@@ -135,4 +135,30 @@ test("parcours complet : compte, jumeau, deux scénarios, comparaison, exports",
   const pdf = await page.request.get(`/api/runs/${runId}/report.pdf`);
   expect(pdf.headers()["content-type"]).toBe("application/pdf");
   expect((await pdf.body()).subarray(0, 4).toString()).toBe("%PDF");
+
+  // Échangeur M2 : modèle stationnaire, profils le long de x et vue 3D.
+  await page
+    .getByRole("navigation", { name: "Fil d'Ariane" })
+    .getByRole("link", { name: "Projets" })
+    .click();
+  await page.getByRole("link", { name: "Pasteurisation E2E" }).click();
+  await page.getByLabel("Nom du jumeau").fill("Échangeur E-201");
+  await page
+    .getByLabel("Modèle de la bibliothèque")
+    .selectOption({ label: "Échangeur thermique contre-courant (ε-NTU)" });
+  await page.getByRole("button", { name: "Créer le jumeau" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Échangeur E-201", level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Horizon (h)")).toHaveCount(0);
+  await page.getByRole("button", { name: "Créer et simuler" }).click();
+  await waitForRun(page);
+  await expect(
+    page.getByRole("table", { name: "Grandeurs calculées" }),
+  ).toContainText("Puissance");
+  const position = page.getByLabel("Position le long de l'échangeur");
+  await position.focus();
+  await page.keyboard.press("End");
+  await expect(page.getByText(/^x = 3 m : fluide chaud/)).toBeVisible();
+  await expectAccessible(page, "résultats M2 et vue 3D");
 });

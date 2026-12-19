@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
 import { useEffect } from "react";
 import { ModelSheet } from "@/components/ModelSheet";
@@ -12,8 +13,20 @@ import {
   Panel,
   RunStatusBadge,
 } from "@/components/ui";
-import { fmt, fmtDate, groupByUnit, useResource } from "@/lib/client";
+import {
+  axisValues,
+  fmt,
+  fmtDate,
+  groupByUnit,
+  useResource,
+} from "@/lib/client";
 import type { RunDetail, TwinRun } from "@/lib/types";
+
+// three.js n'est chargé que sur les pages qui affichent une vue 3D.
+const Exchanger3D = dynamic(() => import("@/components/Exchanger3D"), {
+  ssr: false,
+  loading: () => <Loading label="Chargement de la vue 3D…" />,
+});
 
 export default function RunPage() {
   const { id } = useParams<{ id: string }>();
@@ -69,20 +82,31 @@ export default function RunPage() {
           }
         >
           <div className="flex flex-col gap-8">
+            {run.result.outputs && <Outputs run={run} />}
             {groupByUnit(run.model.states).map((vars) => (
               <RunChart
                 key={vars[0].unit}
+                spatial={run.model.axis === "position"}
                 title={vars.map((v) => v.description).join(", ")}
                 unit={vars[0].unit}
                 lines={vars.map((v) => ({
                   key: v.name,
                   label: `${v.description} (${v.name})`,
-                  t: run.result!.time_s,
+                  x: axisValues(run.result!),
                   y: run.result!.series[v.name],
                 }))}
               />
             ))}
           </div>
+        </Panel>
+      )}
+      {run.result?.position_m && run.model_id === "counterflow-exchanger" && (
+        <Panel title="Vue 3D de l'échangeur">
+          <Exchanger3D
+            x={run.result.position_m}
+            hot={run.result.series.T_h}
+            cold={run.result.series.T_c}
+          />
         </Panel>
       )}
       {run.status === "succeeded" && <CompareWith run={run} />}
@@ -132,7 +156,12 @@ function StatusBanner({ run }: { run: RunDetail }) {
       className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-border-subtle bg-surface p-3"
     >
       <RunStatusBadge status={run.status} />
-      {r && (
+      {r && run.model.axis === "position" && (
+        <span className="text-text-muted">
+          régime stationnaire · solution analytique
+        </span>
+      )}
+      {r && run.model.axis === "time" && (
         <span className="tabular text-text-muted">
           méthode {r.method} · {r.steps} pas · {r.rhs_evaluations} évaluations
           {run.cpu_seconds !== null &&
@@ -154,7 +183,7 @@ function Inputs({ run }: { run: RunDetail }) {
       x: run.inputs.parameters[v.name],
       kind: "Paramètre",
     })),
-    ...run.model.states.map((v) => ({
+    ...(run.model.axis === "position" ? [] : run.model.states).map((v) => ({
       v,
       x: run.inputs.initial_state[v.name],
       kind: "Condition initiale",
@@ -199,8 +228,9 @@ function Inputs({ run }: { run: RunDetail }) {
         </tbody>
       </table>
       <p>
-        Horizon {fmt((s.horizon_s ?? 0) / 3600)} h · méthode {s.method} ·
-        tolérances relative {s.rtol} et absolue {s.atol} · {s.n_points} points
+        {run.model.axis === "position"
+          ? `Régime stationnaire · profil calculé en ${s.n_points} points`
+          : `Horizon ${fmt((s.horizon_s ?? 0) / 3600)} h · méthode ${s.method} · tolérances relative ${s.rtol} et absolue ${s.atol} · ${s.n_points} points`}
       </p>
     </div>
   );
@@ -277,5 +307,31 @@ function CompareWith({ run }: { run: RunDetail }) {
         </form>
       )}
     </Panel>
+  );
+}
+
+function Outputs({ run }: { run: RunDetail }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="tabular w-full text-sm">
+        <caption className="mb-2 text-left font-medium">
+          Grandeurs calculées
+        </caption>
+        <tbody>
+          {run.model.outputs.map((v) => (
+            <tr key={v.name} className="border-t border-border-subtle">
+              <th scope="row" className="px-2 text-left font-normal">
+                {v.description}{" "}
+                <span className="font-mono text-xs">({v.name})</span>
+              </th>
+              <td className="px-2 text-right font-semibold">
+                {fmt(run.result!.outputs![v.name])}
+              </td>
+              <td className="px-2 font-mono text-xs">{v.unit}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

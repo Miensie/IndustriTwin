@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { Variable } from "@/lib/types";
+import type { RunDetail, Variable } from "@/lib/types";
 
 /** Erreur de l'API, avec la liste des problèmes de saisie quand il y en a. */
 export class ApiError extends Error {
@@ -136,3 +136,7 @@ export function delta(a: number, b: number): string {
     ? `${sign}${abs} ${arrow}`
     : `${sign}${abs} (${sign}${fmt(Math.abs(((b - a) / a) * 100))} %) ${arrow}`;
 }
+
+/** Abscisses d'un résultat : positions (modèle stationnaire) ou instants (modèle dynamique). */
+export const axisValues = (r: NonNullable<RunDetail["result"]>) =>
+  r.position_m ?? r.time_s ?? [];

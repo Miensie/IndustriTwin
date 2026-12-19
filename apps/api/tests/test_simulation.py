@@ -272,3 +272,30 @@ def test_pdf_report_is_tagged_and_escaped(register: Register) -> None:
     assert "domaine validé" in html and 'alt="Courbe de' in html
     other = register("bob@b.example", "B")
     assert other.get(f"/api/runs/{pending['id']}/report.pdf").status_code == 404
+
+
+def test_steady_exchanger_runs_through_the_api(register: Register) -> None:
+    client = register("eng@a.example")
+    card = client.get("/api/library/models/counterflow-exchanger").json()
+    assert card["axis"] == "position" and {o["name"] for o in card["outputs"]} >= {"Q", "epsilon"}
+    assert {o["name"]: o["unit"] for o in card["outputs"]}["epsilon"] == ""  # sans dimension
+    t = twin(client, "counterflow-exchanger")
+    assert t["latest_version"]["initial_state"] == {}
+    s = scenario(
+        client, t["latest_version"]["id"], overrides={"UA": 8000.0}, settings={"n_points": 21}
+    )
+    run = run_to_completion(client, s["id"])
+    assert run["status"] == "succeeded", run
+    direct = simulate(
+        LIBRARY["counterflow-exchanger"],
+        t["latest_version"]["parameters"] | {"UA": 8000.0},
+        settings=SolverSettings(n_points=21),
+    )
+    assert run["fingerprint"] == direct.fingerprint
+    assert run["result"]["position_m"][-1] == 3.0 and "time_s" not in run["result"]
+    assert run["result"]["outputs"]["Q"] == direct.outputs["Q"]
+    assert run["solver_report"]["method"] == "solution analytique"
+    csv = client.get(f"/api/runs/{run['id']}/export.csv").text.splitlines()
+    assert csv[0] == "x [m],T_h [K],T_c [K]" and len(csv) == 22
+    pdf = client.get(f"/api/runs/{run['id']}/report.pdf")
+    assert pdf.status_code == 200

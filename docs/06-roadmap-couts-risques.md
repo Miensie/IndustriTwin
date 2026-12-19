@@ -12,10 +12,10 @@ Hypothèse de capacité : **un développeur assisté par l'IA, à temps plein.**
 | **1. `sim-core`** | Contrat de modèle, unités, solveurs ; **M1 et M3** avec tests de validation analytique | Tests de validation passants, sans interface | 1–2 sprints |
 | **2. Comptes & tenants** | Auth (Argon2id, sessions, reset, vérification e-mail), organisations, RBAC, RLS, journal d'audit, tests d'isolation | Suite de tests IDOR/BOLA passante | 2 sprints |
 | **3. Prototype de bout en bout** | Projets, jumeaux depuis la bibliothèque, worker + file, run, résultats, scénarios, comparaison, export CSV, rapport PDF minimal | **Parcours 1→9 du brief fonctionnel**, test Playwright | 2–3 sprints |
-| **4. MVP complet** | M2, M4, M5 ; design system abouti ; import CSV/XLSX + superposition ; calibration simple ; éditeur de procédé acyclique ; copilote avec garde-fous ; FR/EN ; quotas | Critères d'acceptation du doc 03 §6 | 4–5 sprints |
+| **4. MVP complet** | M4, M5 (M2 et sa vue 3D livrés) ; design system abouti ; import CSV/XLSX + superposition ; calibration simple ; éditeur de procédé acyclique ; copilote avec garde-fous ; FR/EN ; quotas | Critères d'acceptation du doc 03 §6 | 4–5 sprints |
 | **5. Audit & bêta privée** | Audit sécurité (ASVS L2 ciblé, DAST), accessibilité, performance, revue scientifique externe des modèles, bêta avec 5–10 utilisateurs | Rapport d'audit, défauts résiduels listés | 2 sprints |
 | **6. Commercialisation** | Stripe, pages de tarifs, CGU et DPA, support, monitoring des coûts | Premier client payant | 2 sprints |
-| **Ensuite** | Live twin (passerelle edge, OPC UA/MQTT en lecture, TimescaleDB), optimisation, modèles hybrides et ML, 3D, FMU/Modelica, SSO, recyclages dans les procédés, jumeau d'usine | — | — |
+| **Ensuite** | Live twin (passerelle edge, OPC UA/MQTT en lecture, TimescaleDB), optimisation, modèles hybrides et ML, 3D générale, FMU/Modelica, SSO, recyclages dans les procédés, jumeau d'usine | — | — |
 
 **Total jusqu'à la bêta privée : environ 12 à 16 sprints (6 à 8 mois)** pour une personne. C'est une estimation, pas un engagement. Le risque principal de dérapage est la phase 4 : la qualité de l'éditeur de procédé et du copilote.
 

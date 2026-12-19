@@ -4,8 +4,8 @@ import * as echarts from "echarts";
 import { useEffect, useId, useRef, useState } from "react";
 import { fmt } from "@/lib/client";
 
-/** Une courbe ; chaque courbe a sa propre grille de temps (runs d'horizons différents). */
-export type Line = { key: string; label: string; t: number[]; y: number[] };
+/** Une courbe ; chaque courbe a sa propre grille (runs d'horizons différents). */
+export type Line = { key: string; label: string; x: number[]; y: number[] };
 
 const TABLE_ROWS = 50;
 
@@ -19,16 +19,21 @@ export function RunChart({
   title,
   unit,
   lines,
+  spatial = false,
 }: {
   title: string;
   unit: string;
   lines: Line[];
+  spatial?: boolean;
 }) {
   const id = useId();
   const container = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<string[]>(lines.map((l) => l.key));
-  const hours = Math.max(...lines.map((l) => l.t[l.t.length - 1])) >= 7200;
-  const tUnit = hours ? "h" : "s";
+  const hours =
+    !spatial && Math.max(...lines.map((l) => l.x[l.x.length - 1])) >= 7200;
+  // Axe : temps (modèle dynamique) ou position le long de l'équipement (modèle stationnaire).
+  const axisName = spatial ? "x" : "t";
+  const tUnit = spatial ? "m" : hours ? "h" : "s";
   const tx = (x: number) => (hours ? x / 3600 : x);
 
   useEffect(() => {
@@ -42,7 +47,7 @@ export function RunChart({
       aria: {
         enabled: true,
         label: {
-          description: `Graphique : ${title}, en ${unit}, en fonction du temps en ${tUnit}.`,
+          description: `Graphique : ${title}, en ${unit}, en fonction ${spatial ? "de la position" : "du temps"} en ${tUnit}.`,
         },
       },
       animation: false,
@@ -62,7 +67,7 @@ export function RunChart({
       toolbox: { feature: { saveAsImage: { title: "PNG", name: title } } },
       xAxis: {
         type: "value",
-        name: `t [${tUnit}]`,
+        name: `${axisName} [${tUnit}]`,
         nameLocation: "middle",
         nameGap: 30,
         min: 0,
@@ -77,7 +82,7 @@ export function RunChart({
           showSymbol: false,
           // Pointillés en plus de la couleur : les courbes se distinguent sans la couleur.
           lineStyle: { type: i % 2 ? "dashed" : "solid" },
-          data: l.t.map((x, j) => [tx(x), l.y[j]]),
+          data: l.x.map((x, j) => [tx(x), l.y[j]]),
         })),
     });
     const resize = new ResizeObserver(() => chart.resize());
@@ -89,8 +94,8 @@ export function RunChart({
   });
 
   // Un seul axe de temps dans le tableau quand toutes les courbes partagent la même grille.
-  const shared = lines.every((l) => l.t === lines[0].t);
-  const n = Math.max(...lines.map((l) => l.t.length));
+  const shared = lines.every((l) => l.x === lines[0].x);
+  const n = Math.max(...lines.map((l) => l.x.length));
   const rows = sample(n);
   return (
     <figure className="flex flex-col gap-3">
@@ -139,13 +144,13 @@ export function RunChart({
               <tr>
                 {shared && (
                   <th scope="col" className="px-2">
-                    t [{tUnit}]
+                    {axisName} [{tUnit}]
                   </th>
                 )}
                 {lines.map((l) => [
                   !shared && (
                     <th key={`${l.key}-t`} scope="col" className="px-2">
-                      t [{tUnit}] ({l.label})
+                      {axisName} [{tUnit}] ({l.label})
                     </th>
                   ),
                   <th key={l.key} scope="col" className="px-2">
@@ -157,17 +162,17 @@ export function RunChart({
             <tbody>
               {rows.map((i) => (
                 <tr key={i} className="border-t border-border-subtle">
-                  {shared && <td className="px-2">{fmt(tx(lines[0].t[i]))}</td>}
+                  {shared && <td className="px-2">{fmt(tx(lines[0].x[i]))}</td>}
                   {lines.map((l) => {
                     // Même position relative dans chaque série quand les grilles diffèrent.
                     const j =
                       n === 1
                         ? 0
-                        : Math.round((i * (l.t.length - 1)) / (n - 1));
+                        : Math.round((i * (l.x.length - 1)) / (n - 1));
                     return [
                       !shared && (
                         <td key={`${l.key}-t`} className="px-2">
-                          {fmt(tx(l.t[j]))}
+                          {fmt(tx(l.x[j]))}
                         </td>
                       ),
                       <td key={l.key} className="px-2">

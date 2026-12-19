@@ -15,6 +15,18 @@ import pint
 FloatArray = npt.NDArray[np.float64]
 Rhs = Callable[[float, FloatArray, Mapping[str, float]], FloatArray]
 
+
+@dataclass(frozen=True)
+class SteadyResult:
+    """Solution d'un modèle stationnaire : profils le long d'un axe et grandeurs scalaires."""
+
+    position_m: FloatArray
+    profiles: Mapping[str, FloatArray]  # une série par variable d'état (profil spatial)
+    outputs: Mapping[str, float]  # une valeur par grandeur de sortie
+
+
+SteadySolver = Callable[[Mapping[str, float], int], SteadyResult]
+
 Method = Literal["RK45", "DOP853", "BDF", "Radau", "LSODA"]
 METHODS: tuple[str, ...] = get_args(Method)
 
@@ -39,8 +51,14 @@ class Variable:
     illustrative_default: bool = True  # valeur par défaut de démonstration, pas une donnée réelle
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Model:
+    """Modèle dynamique (``rhs``, intégré dans le temps) ou stationnaire (``steady``).
+
+    Pour un modèle stationnaire, ``states`` décrit les profils calculés le long de l'axe : leurs
+    valeurs par défaut ne servent pas de condition initiale.
+    """
+
     id: str
     version: str
     title: str
@@ -52,16 +70,28 @@ class Model:
     limits: tuple[str, ...]
     references: tuple[str, ...]
     parameters: tuple[Variable, ...]
-    states: tuple[Variable, ...]  # défaut = condition initiale
-    rhs: Rhs
-    default_horizon_s: float
+    states: tuple[Variable, ...]  # défaut = condition initiale (modèle dynamique)
+    rhs: Rhs | None = None
+    default_horizon_s: float = 0.0
     default_method: Method = "LSODA"
+    steady: SteadySolver | None = None
+    outputs: tuple[Variable, ...] = ()  # grandeurs scalaires calculées (modèle stationnaire)
+
+    @property
+    def axis(self) -> Literal["time", "position"]:
+        return "time" if self.steady is None else "position"
 
     def __post_init__(self) -> None:
-        names = [v.name for v in (*self.parameters, *self.states)]
+        if (self.rhs is None) == (self.steady is None):
+            raise ValueError(
+                f"{self.id} : fournir soit rhs (dynamique), soit steady (stationnaire)"
+            )
+        if self.steady is None and not self.default_horizon_s > 0:
+            raise ValueError(f"{self.id} : horizon par défaut requis pour un modèle dynamique")
+        names = [v.name for v in (*self.parameters, *self.states, *self.outputs)]
         if len(names) != len(set(names)):
             raise ValueError(f"{self.id} : noms de variables en double")
-        for v in (*self.parameters, *self.states):
+        for v in (*self.parameters, *self.states, *self.outputs):
             UNITS.Unit(v.unit)  # lève une erreur si l'unité est inconnue de pint
             lo, hi = v.bounds
             if not lo <= v.default <= hi:
@@ -93,9 +123,11 @@ class RunResult:
     message: str
     parameters: Mapping[str, float]
     initial_state: Mapping[str, float]
-    time_s: FloatArray
+    time_s: FloatArray  # vide pour un modèle stationnaire
     series: Mapping[str, FloatArray]  # une série par variable d'état, en unité SI
     units: Mapping[str, str]
     stats: SolverStats
     warnings: tuple[DomainWarning, ...] = field(default=())
     fingerprint: str = ""
+    position_m: FloatArray | None = None  # axe des profils d'un modèle stationnaire
+    outputs: Mapping[str, float] = field(default_factory=dict)

@@ -56,7 +56,12 @@ def _compute(inputs: dict[str, Any], model_id: str, memory_mb: int, out: Connect
             },
             "warnings": [{"variable": w.variable, "message": w.message} for w in result.warnings],
             "result": {
-                "time_s": result.time_s.tolist(),
+                # Modèle stationnaire : profils le long de x et grandeurs scalaires.
+                **(
+                    {"position_m": result.position_m.tolist(), "outputs": dict(result.outputs)}
+                    if result.position_m is not None
+                    else {"time_s": result.time_s.tolist()}
+                ),
                 "series": {k: v.tolist() for k, v in result.series.items()},
                 "units": dict(result.units),
             },

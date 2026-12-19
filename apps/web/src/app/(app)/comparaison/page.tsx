@@ -3,7 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { RunChart } from "@/components/RunChart";
 import { Breadcrumb, ErrorAlert, Loading, Panel } from "@/components/ui";
-import { delta, fmt, groupByUnit, useResource } from "@/lib/client";
+import { axisValues, delta, fmt, groupByUnit, useResource } from "@/lib/client";
 import type { RunDetail, Variable } from "@/lib/types";
 
 type Row = { v: Variable; kind: string; a: number; b: number };
@@ -26,6 +26,7 @@ export default function ComparisonPage() {
       />
     );
   const model = ra.model;
+  const spatial = model.axis === "position";
   const inputs: Row[] = [
     ...model.parameters.map((v) => ({
       v,
@@ -33,7 +34,7 @@ export default function ComparisonPage() {
       a: ra.inputs.parameters[v.name],
       b: rb.inputs.parameters[v.name],
     })),
-    ...model.states.map((v) => ({
+    ...(spatial ? [] : model.states).map((v) => ({
       v,
       kind: "Condition initiale",
       a: ra.inputs.initial_state[v.name],
@@ -89,20 +90,30 @@ export default function ComparisonPage() {
         )}
         <p className="mt-2 text-text-muted">
           {inputs.length - changed.length} autre(s) entrée(s) identique(s).
-          Horizon : {fmt((ra.inputs.settings.horizon_s ?? 0) / 3600)} h et{" "}
-          {fmt((rb.inputs.settings.horizon_s ?? 0) / 3600)} h ; méthode :{" "}
-          {ra.inputs.settings.method} et {rb.inputs.settings.method}.
+          {!spatial &&
+            ` Horizon : ${fmt((ra.inputs.settings.horizon_s ?? 0) / 3600)} h et ${fmt((rb.inputs.settings.horizon_s ?? 0) / 3600)} h ; méthode : ${ra.inputs.settings.method} et ${rb.inputs.settings.method}.`}
         </p>
       </Panel>
       <Panel title="Effet sur les résultats">
         <DiffTable
-          caption="Valeur en fin de simulation"
-          rows={model.states.map((v) => ({
-            v,
-            kind: "Valeur finale",
-            a: last(ra, v.name),
-            b: last(rb, v.name),
-          }))}
+          caption={
+            spatial ? "Grandeurs calculées" : "Valeur en fin de simulation"
+          }
+          rows={
+            spatial
+              ? model.outputs.map((v) => ({
+                  v,
+                  kind: "Grandeur calculée",
+                  a: ra.result!.outputs![v.name],
+                  b: rb.result!.outputs![v.name],
+                }))
+              : model.states.map((v) => ({
+                  v,
+                  kind: "Valeur finale",
+                  a: last(ra, v.name),
+                  b: last(rb, v.name),
+                }))
+          }
           nameA={nameA}
           nameB={nameB}
         />
@@ -110,13 +121,14 @@ export default function ComparisonPage() {
           {groupByUnit(model.states).map((vars) => (
             <RunChart
               key={vars[0].unit}
+              spatial={spatial}
               title={vars.map((v) => v.description).join(", ")}
               unit={vars[0].unit}
               lines={vars.flatMap((v) =>
                 [ra, rb].map((r, i) => ({
                   key: `${v.name}-${i}`,
                   label: `${v.name} — ${i ? nameB : nameA}`,
-                  t: r.result!.time_s,
+                  x: axisValues(r.result!),
                   y: r.result!.series[v.name],
                 })),
               )}

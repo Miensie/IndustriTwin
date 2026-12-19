@@ -528,7 +528,8 @@ def export_run_csv(
     r = _run(ctx, run_id)
     if r.status != "succeeded" or r.result is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Ce run n'a pas de résultat à exporter.")
-    names = list(r.result["series"])
+    # Ordre du modèle : JSONB ne conserve pas l'ordre des clés.
+    names = [v.name for v in get_model(r.model_id, r.model_version).states]
     units = r.result["units"]
     buffer = io.StringIO()
     # Uniquement des nombres et des noms de variables issus de la bibliothèque : pas de risque
@@ -537,8 +538,10 @@ def export_run_csv(
     writer = csv.writer(buffer, delimiter=";" if semicolon else ",")
     # Le format point-virgule vise Excel en français : virgule décimale.
     num = (lambda x: repr(x).replace(".", ",")) if semicolon else repr
-    writer.writerow(["t [s]", *(f"{n} [{units[n]}]" for n in names)])
-    for i, t in enumerate(r.result["time_s"]):
+    spatial = "position_m" in r.result
+    axis = r.result["position_m"] if spatial else r.result["time_s"]
+    writer.writerow(["x [m]" if spatial else "t [s]", *(f"{n} [{units[n]}]" for n in names)])
+    for i, t in enumerate(axis):
         writer.writerow([num(t), *(num(r.result["series"][n][i]) for n in names)])
     return Response(
         buffer.getvalue(),

@@ -134,12 +134,15 @@ def validate(
     refuser une saisie avant de la mettre en file.
     """
     s = settings or SolverSettings()
-    horizon = model.default_horizon_s if s.horizon_s is None else float(s.horizon_s)
-    method = s.method or model.default_method
+    steady = model.steady is not None
+    # Un modèle stationnaire n'a ni condition initiale, ni horizon, ni méthode d'intégration.
+    horizon = 0.0 if steady else (model.default_horizon_s if s.horizon_s is None else s.horizon_s)
+    horizon = float(horizon)
+    method = model.default_method if steady else (s.method or model.default_method)
     problems: list[str] = []
     params = _resolve(model.parameters, parameters or {}, "paramètre", problems)
-    y0 = _resolve(model.states, initial_state or {}, "variable d'état", problems)
-    _check_settings(s, horizon, method, problems)
+    y0 = _resolve(() if steady else model.states, initial_state or {}, "variable d'état", problems)
+    _check_settings(s, 1.0 if steady else horizon, method, problems)
     if problems:
         raise ParameterError(problems)
     return ValidatedInputs(params, y0, horizon, cast(Method, method))
@@ -165,8 +168,12 @@ def simulate(
         inputs.method,
     )
 
+    if model.steady is not None:
+        return _simulate_steady(model, params, s)
+    rhs = model.rhs
+    assert rhs is not None  # garanti par Model.__post_init__  # noqa: S101
     sol = solve_ivp(
-        lambda t, y: model.rhs(t, y, params),
+        lambda t, y: rhs(t, y, params),
         (0.0, horizon),
         np.array(list(y0.values()), dtype=np.float64),
         method=method,
@@ -212,4 +219,39 @@ def simulate(
         ),
         warnings=tuple(_domain_warnings(model, params, series)),
         fingerprint=_fingerprint(model, params, y0, horizon, method, s),
+    )
+
+
+def _simulate_steady(model: Model, params: Mapping[str, float], s: SolverSettings) -> RunResult:
+    assert model.steady is not None  # noqa: S101
+    sol = model.steady(params, s.n_points)
+    series = {v.name: np.asarray(sol.profiles[v.name], dtype=np.float64) for v in model.states}
+    finite = all(np.all(np.isfinite(a)) for a in series.values()) and all(
+        np.isfinite(x) for x in sol.outputs.values()
+    )
+    return RunResult(
+        model_id=model.id,
+        model_version=model.version,
+        sim_core_version=__version__,
+        status="converged" if finite else "failed",
+        message="Solution analytique calculée."
+        if finite
+        else "Le calcul a produit des valeurs non finies.",
+        parameters=params,
+        initial_state={},
+        time_s=np.empty(0),
+        series=series,
+        units={v.name: v.unit for v in model.states},
+        stats=SolverStats(
+            method="solution analytique",
+            rtol=s.rtol,
+            atol=s.atol,
+            steps=0,
+            rhs_evaluations=0,
+            jacobian_evaluations=0,
+        ),
+        warnings=tuple(_domain_warnings(model, params, series)),
+        fingerprint=_fingerprint(model, params, {}, 0.0, "steady", s),
+        position_m=np.asarray(sol.position_m, dtype=np.float64),
+        outputs={k: float(v) for k, v in sol.outputs.items()},
     )

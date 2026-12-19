@@ -89,7 +89,7 @@ Priorités : **P0** = indispensable au parcours, **P1** = attendu au MVP, **P2**
 ### G. Hors MVP (explicitement)
 - Temps réel, MQTT et OPC UA.
 - Jumeau d'usine (niveau 3).
-- 3D.
+- 3D générale (scènes d'équipements, d'usine). Seule exception au MVP : la vue 3D de M2, décrite plus bas.
 - Optimisation multicritère.
 - ML et modèles hybrides avancés.
 - Équations saisies par l'utilisateur.
@@ -116,10 +116,14 @@ $$ NTU = \frac{UA}{C_{min}},\quad C_r = \frac{C_{min}}{C_{max}},\quad \varepsilo
 $$ Q = \varepsilon\,C_{min}\,(T_{h,in}-T_{c,in}) $$
 
 - **Hypothèses :** \(U\) uniforme, pas de pertes, pas de changement de phase, \(c_p\) constants.
-- **Validation :**
-  - comparaison à des cas tabulés d'un manuel de référence (Incropera, à citer précisément) ;
+- **Profil axial** (chaud entrant en \(x=0\), froid en \(x=L\)) : bilans locaux \(C_h\,dT_h/dx = C_c\,dT_c/dx = -(UA/L)(T_h-T_c)\), d'où \(\Delta T(x)=\Delta T(0)\,e^{-kx}\) avec \(k=(UA/L)(1/C_h-1/C_c)\). Solution exacte, calculée sans débordement même quand l'échange est presque complet.
+- **Validation (tests de `sim-core`) :**
+  - formule \(\varepsilon\)-NTU comparée à la formule imprimée, valeurs connues (\(C_r=0\) : \(\varepsilon=1-e^{-NTU}\)) ;
   - test de la limite \(C_r \to 1\) (continuité numérique) ;
-  - vérification que \(Q\) n'excède jamais \(Q_{max}\).
+  - propriété (Hypothesis, 200 cas) : \(0\le\varepsilon\le1\), \(Q \le Q_{max}\), bilans \(C_h\Delta T_h = C_c\Delta T_c = Q\), extrémités du profil égales aux sorties \(\varepsilon\)-NTU ;
+  - profil comparé à une intégration numérique indépendante (DOP853, écart < 10⁻⁸ K) ;
+  - **reste à faire :** comparaison à un cas tabulé d'Incropera, cité précisément.
+- **Vue 3D (dans le MVP) :** tube central (chaud) et enveloppe (froid) colorés par le profil calculé, échelle viridis commune avec légende chiffrée, curseur de position au clavier avec lecture des deux températures, description textuelle équivalente, repli si WebGL est absent. Représentation schématique, non à l'échelle.
 - **Évolution :** co-courant et tubes-calandre.
 
 ### M3 — Réacteur parfaitement agité continu (CSTR), réaction A → B d'ordre 1

@@ -1,6 +1,7 @@
 """Bibliothèque de modèles : fiches lues directement dans sim-core (source unique)."""
 
 import math
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
@@ -38,9 +39,11 @@ class ModelCard(BaseModel):
     states: list[VariableOut]
     default_horizon_s: float
     default_method: str
+    axis: Literal["time", "position"]  # position : modèle stationnaire, profils le long de x
+    outputs: list[VariableOut]  # grandeurs scalaires calculées (modèle stationnaire)
 
 
-_SUPERSCRIPTS = (("**-1", "⁻¹"), ("**2", "²"), ("**3", "³"), ("*", "·"))
+_SUPERSCRIPTS = (("dimensionless", ""), ("**-1", "⁻¹"), ("**2", "²"), ("**3", "³"), ("*", "·"))
 
 
 def pretty_unit(unit: str) -> str:
@@ -83,6 +86,8 @@ def card(model: Model) -> ModelCard:
         states=[_variable(v) for v in model.states],
         default_horizon_s=model.default_horizon_s,
         default_method=model.default_method,
+        axis=model.axis,
+        outputs=[_variable(v) for v in model.outputs],
     )
 
 

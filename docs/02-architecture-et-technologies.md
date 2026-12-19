@@ -154,7 +154,7 @@ Une interface `Solver` (`solve(model, params, settings) -> RunResult`) isole Sci
 | UI | **Tailwind + shadcn/ui (Radix)** | Composants accessibles (clavier, ARIA) possédés dans le code, pas une boîte noire | MUI : style plus générique, plus lourd |
 | Éditeur de procédés | **React Flow (@xyflow/react)** | Graphe nœuds/arêtes éprouvé : glisser, connecter, sélectionner, zoomer | Canvas maison : des mois de travail |
 | Graphiques | **Apache ECharts** | Gros volumes, échelles log, heatmaps, export image, thèmes clair/sombre | Plotly : bundle ~3 Mo ; Recharts : limité pour le scientifique |
-| 3D | **React Three Fiber**, *après le MVP* | Standard React pour Three.js | — (pas de 3D factice au MVP) |
+| 3D | **React Three Fiber** (three.js), chargé à la demande | Standard React pour Three.js | Au MVP, seulement la vue de M2, colorée par le profil calculé (pas de 3D factice) |
 | Formulaires | react-hook-form + zod | Validation client alignée sur les schémas | — |
 | Types API | Génération depuis l'OpenAPI (openapi-typescript) | Une seule source de vérité backend → frontend | Types écrits à la main : dérive |
 | Backend | **Python 3.14 + FastAPI + Pydantic v2** | Même langage que la pile scientifique ; OpenAPI natif | Node/Nest : obligerait un second langage pour le calcul |

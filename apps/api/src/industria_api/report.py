@@ -18,6 +18,8 @@ from industria_api.tables import SimulationRun
 COLORS = ("#0e7490", "#1d4ed8", "#b45309", "#15803d")
 TABLE_ROWS = 25
 SUMMARY_HEAD = ["Variable", "Initiale", "Finale", "Min", "Max", "Unité"]
+INPUT_HEAD = ["Grandeur", "Type", "Valeur", "Unité"]
+PROFILE_HEAD = ["Profil", "En x = 0", "En x = L", "Min", "Max", "Unité"]
 
 
 def _n(x: float) -> str:
@@ -25,11 +27,14 @@ def _n(x: float) -> str:
     return f"{x:.6g}".replace(".", ",").replace("-", "\u2212")  # signe moins typographique
 
 
-def _svg(title: str, unit: str, t: list[float], lines: list[tuple[str, list[float]]]) -> str:
+def _svg(
+    title: str, unit: str, t: list[float], lines: list[tuple[str, list[float]]], *, spatial: bool
+) -> str:
     """Courbes en SVG statique ; les traits pointillés doublent la couleur."""
     w, h, left, bottom, top, right = 640, 260, 70, 40, 15, 15
-    hours = t[-1] >= 7200
+    hours = not spatial and t[-1] >= 7200
     tt = [x / 3600 for x in t] if hours else t
+    x_label = "x [m]" if spatial else ("t [h]" if hours else "t [s]")
     ys = [y for _, values in lines for y in values]
     y0, y1 = min(ys), max(ys)
     if y1 == y0:
@@ -58,10 +63,7 @@ def _svg(title: str, unit: str, t: list[float], lines: list[tuple[str, list[floa
             f'<text x="{px(xv)}" y="{h - bottom + 14}" text-anchor="middle">{_n(xv)}</text>'
         )
         parts.append(f'<text x="{left - 6}" y="{py(yv) + 4}" text-anchor="end">{_n(yv)}</text>')
-    parts.append(
-        f'<text x="{(w + left) / 2}" y="{h - 6}" text-anchor="middle">'
-        f"t [{'h' if hours else 's'}]</text>"
-    )
+    parts.append(f'<text x="{(w + left) / 2}" y="{h - 6}" text-anchor="middle">{x_label}</text>')
     parts.append(f'<text x="12" y="{top + 4}">[{escape(unit)}]</text>')
     for i, (_, values) in enumerate(lines):
         points = " ".join(f"{px(x):.1f},{py(y):.1f}" for x, y in zip(tt, values, strict=True))
@@ -99,7 +101,10 @@ def build_html(run: SimulationRun, model: Model, *, twin: str, scenario: str, or
     result: dict[str, Any] = run.result or {}
     solver: dict[str, Any] = run.solver_report or {}
     inputs = run.inputs
-    t: list[float] = result["time_s"]
+    spatial = "position_m" in result  # modèle stationnaire : profils le long de x
+    t: list[float] = result["position_m"] if spatial else result["time_s"]
+    axis_label = "x [m]" if spatial else "t [s]"
+    along = "de la position le long de l'échange" if spatial else "du temps"
     series: dict[str, list[float]] = result["series"]
     groups: dict[str, list[Variable]] = {}
     for v in model.states:
@@ -125,9 +130,12 @@ def build_html(run: SimulationRun, model: Model, *, twin: str, scenario: str, or
             _n(inputs["initial_state"][v.name]),
             escape(pretty_unit(v.unit)),
         ]
-        for v in model.states
+        for v in ([] if spatial else model.states)
     ]
     s = inputs["settings"]
+    computed = [
+        [_var(v), _n(result["outputs"][v.name]), escape(pretty_unit(v.unit))] for v in model.outputs
+    ]
     summary = [
         [
             _var(v),
@@ -150,13 +158,13 @@ def build_html(run: SimulationRun, model: Model, *, twin: str, scenario: str, or
             f"{v.name} en {'pointillés' if i % 2 else 'trait plein'}" for i, v in enumerate(vars_)
         )
         alt = (
-            f"Courbe de {title} en {unit} en fonction du temps, de {_n(series[vars_[0].name][0])}"
+            f"Courbe de {title} en {unit} en fonction {along}, de {_n(series[vars_[0].name][0])}"
             f" à {_n(series[vars_[0].name][-1])} {unit}. {legend}. Valeurs dans le tableau suivant."
         )
-        img = _svg(title, unit, t, [(v.name, series[v.name]) for v in vars_])
+        img = _svg(title, unit, t, [(v.name, series[v.name]) for v in vars_], spatial=spatial)
         data = _table(
             f"{title} : valeurs échantillonnées ({len(idx)} points sur {len(t)})",
-            ["t [s]", *(f"{v.name} [{pretty_unit(v.unit)}]" for v in vars_)],
+            [axis_label, *(f"{v.name} [{pretty_unit(v.unit)}]" for v in vars_)],
             [[_n(t[i]), *(_n(series[v.name][i]) for v in vars_)] for i in idx],
         )
         figures.append(
@@ -192,16 +200,20 @@ valable dans le domaine indiqué et sous les hypothèses listées plus bas.
 Ce rapport ne constitue ni une simulation certifiée ni une garantie
 de comportement de l'installation réelle.</p>
 <h2>État du calcul</h2>
-<p>Statut : {"réussi" if run.status == "succeeded" else escape(run.status)} · méthode
-{escape(str(solver.get("method", "—")))} · {solver.get("steps", "—")} pas ·
-{solver.get("rhs_evaluations", "—")} évaluations · tolérances relative {s["rtol"]} et
-absolue {s["atol"]}.</p>
+<p>Statut : {"réussi" if run.status == "succeeded" else escape(run.status)} · {
+        "régime stationnaire, solution analytique"
+        if spatial
+        else f"méthode {escape(str(solver.get('method', '—')))} · {solver.get('steps', '—')} pas · "
+        f"{solver.get('rhs_evaluations', '—')} évaluations · tolérances relative {s['rtol']} "
+        f"et absolue {s['atol']}"
+    }.</p>
 {f"<h2>Avertissements de domaine</h2><ul>{warnings}</ul>" if warnings else ""}
 <h2>Entrées</h2>
-{_table("Paramètres et conditions initiales", ["Grandeur", "Type", "Valeur", "Unité"], values)}
-<p>Horizon {_n(s["horizon_s"] / 3600)} h · {s["n_points"]} points.</p>
+{_table("Paramètres" if spatial else "Paramètres et conditions initiales", INPUT_HEAD, values)}
+<p>{"" if spatial else f"Horizon {_n(s['horizon_s'] / 3600)} h · "}{s["n_points"]} points.</p>
 <h2>Résultats</h2>
-{_table("Synthèse par variable", SUMMARY_HEAD, summary)}
+{_table("Grandeurs calculées", ["Grandeur", "Valeur", "Unité"], computed) if computed else ""}
+{_table("Synthèse par variable", PROFILE_HEAD if spatial else SUMMARY_HEAD, summary)}
 {"".join(figures)}
 <h2>Équations</h2>
 <p>Notation LaTeX :</p>{equations}

@@ -51,6 +51,9 @@ export type ModelCard = {
   states: Variable[];
   default_horizon_s: number;
   default_method: string;
+  /** position : modèle stationnaire, résultats = profils le long de x et grandeurs calculées. */
+  axis: "time" | "position";
+  outputs: Variable[];
 };
 
 export type Version = {
@@ -132,7 +135,9 @@ export type RunDetail = RunSummary & {
   } | null;
   warnings: { variable: string; message: string }[];
   result: {
-    time_s: number[];
+    time_s?: number[]; // modèle dynamique
+    position_m?: number[]; // modèle stationnaire
+    outputs?: Record<string, number>;
     series: Record<string, number[]>;
     units: Record<string, string>;
   } | null;
