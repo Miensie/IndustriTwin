@@ -1,0 +1,138 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+// Dossier où l'API dépose les e-mails (MAIL_OUTBOX), relatif à apps/web.
+const OUTBOX =
+  process.env.E2E_OUTBOX ?? join(__dirname, "..", "..", "..", ".outbox");
+const PASSWORD = "parcours-e2e-phrase-longue";
+
+/** 0 violation « serious » ou « critical » (critère d'acceptation, docs/03). */
+async function expectAccessible(page: Page, where: string) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  const blocking = violations
+    .filter((v) => v.impact === "serious" || v.impact === "critical")
+    .map(
+      (v) =>
+        `${v.id} (${v.impact}) : ${v.help}\n  ${v.nodes.map((n) => n.target.join(" ")).join("\n  ")}`,
+    );
+  expect(blocking, `Accessibilité, ${where}`).toEqual([]);
+}
+
+/** Lien du dernier e-mail envoyé à `to` dont le sujet contient `subject`. */
+async function linkFromOutbox(to: string, subject: string): Promise<string> {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const mails = readdirSync(OUTBOX, { withFileTypes: true })
+      .filter((f) => f.isFile())
+      .map(
+        (f) =>
+          JSON.parse(readFileSync(join(OUTBOX, f.name), "utf-8")) as {
+            to: string;
+            subject: string;
+            body: string;
+          },
+      )
+      .filter((m) => m.to === to && m.subject.includes(subject));
+    const match = mails.at(-1)?.body.match(/https?:\/\/\S+/);
+    if (match) return new URL(match[0]).pathname + new URL(match[0]).search;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`Aucun e-mail « ${subject} » pour ${to} dans ${OUTBOX}`);
+}
+
+async function waitForRun(page: Page) {
+  await expect(
+    page.getByRole("status").filter({ hasText: /Réussi|Échec|Délai/ }),
+  ).toContainText("Réussi", {
+    timeout: 90_000,
+  });
+}
+
+test("parcours complet : compte, jumeau, deux scénarios, comparaison, exports", async ({
+  page,
+}, info) => {
+  const email = `e2e-${info.project.name}-${Date.now()}@example.com`;
+
+  await page.goto("/inscription");
+  await expectAccessible(page, "inscription");
+  await page.getByLabel("Nom complet").fill("Ingénieure E2E");
+  await page.getByLabel("Adresse e-mail").fill(email);
+  await page.getByLabel("Nom de votre organisation").fill("Labo E2E");
+  await page.getByLabel("Mot de passe", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Vérifiez votre boîte de réception" }),
+  ).toBeVisible();
+
+  await page.goto(await linkFromOutbox(email, "Confirmez"));
+  await expectAccessible(page, "vérification d'e-mail");
+  await page.getByRole("button", { name: "Confirmer mon adresse" }).click();
+  await expect(page.getByText("Adresse confirmée")).toBeVisible();
+
+  await page.goto("/connexion");
+  await expectAccessible(page, "connexion");
+  await page.getByLabel("Adresse e-mail").fill(email);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Se connecter" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Projets", level: 1 }),
+  ).toBeVisible();
+  await expectAccessible(page, "projets");
+
+  await page.getByLabel("Nom du projet").fill("Pasteurisation E2E");
+  await page.getByRole("button", { name: "Créer le projet" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Pasteurisation E2E", level: 1 }),
+  ).toBeVisible();
+  await expectAccessible(page, "projet");
+
+  await page.getByLabel("Nom du jumeau").fill("Cuve T-101");
+  await page.getByRole("button", { name: "Créer le jumeau" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Cuve T-101", level: 1 }),
+  ).toBeVisible();
+  await expectAccessible(page, "studio");
+
+  // Scénario de référence.
+  await page.getByRole("button", { name: "Créer et simuler" }).click();
+  await waitForRun(page);
+  await expect(page.getByRole("figure")).toHaveCount(1);
+  await expectAccessible(page, "résultats");
+
+  // Second scénario : chauffe portée à 80 kW.
+  await page
+    .getByRole("navigation", { name: "Fil d'Ariane" })
+    .getByRole("link", { name: "Cuve T-101" })
+    .click();
+  await page.getByLabel("Nom du scénario").fill("Chauffe 80 kW");
+  await page.getByText("Modifier des paramètres pour ce scénario").click();
+  await page
+    .getByLabel(/Puissance de chauffe/)
+    .nth(1)
+    .fill("80000");
+  await page.getByRole("button", { name: "Créer et simuler" }).click();
+  await waitForRun(page);
+  const runUrl = page.url();
+
+  // Comparaison avec la référence.
+  await page.getByRole("button", { name: "Comparer" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(
+    "Comparaison",
+  );
+  const changes = page.getByRole("table", { name: "Entrées qui diffèrent" });
+  await expect(changes.getByRole("row")).toHaveCount(2); // en-tête + Q_heat
+  await expect(changes).toContainText("Q_heat");
+  await expectAccessible(page, "comparaison");
+
+  // Exports : CSV et rapport PDF.
+  const runId = runUrl.split("/runs/")[1];
+  const csv = await page.request.get(`/api/runs/${runId}/export.csv`);
+  expect(csv.ok()).toBe(true);
+  expect((await csv.text()).split("\n")[0]).toBe("t [s],T [K]\r");
+  const pdf = await page.request.get(`/api/runs/${runId}/report.pdf`);
+  expect(pdf.headers()["content-type"]).toBe("application/pdf");
+  expect((await pdf.body()).subarray(0, 4).toString()).toBe("%PDF");
+});

@@ -106,6 +106,8 @@ export type RunSummary = {
   error: string | null;
 };
 
+export type TwinRun = RunSummary & { scenario_name: string };
+
 export type RunDetail = RunSummary & {
   twin_id: string;
   twin_name: string;

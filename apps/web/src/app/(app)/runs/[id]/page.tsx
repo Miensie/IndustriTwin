@@ -12,8 +12,8 @@ import {
   Panel,
   RunStatusBadge,
 } from "@/components/ui";
-import { fmt, fmtDate, useResource } from "@/lib/client";
-import type { RunDetail, Variable } from "@/lib/types";
+import { fmt, fmtDate, groupByUnit, useResource } from "@/lib/client";
+import type { RunDetail, TwinRun } from "@/lib/types";
 
 export default function RunPage() {
   const { id } = useParams<{ id: string }>();
@@ -55,6 +55,12 @@ export default function RunPage() {
               </a>
               <a
                 className="text-primary underline"
+                href={`/api/runs/${run.id}/report.pdf`}
+              >
+                Rapport PDF
+              </a>
+              <a
+                className="text-primary underline"
                 href={`/api/runs/${run.id}/export.csv?sep=semicolon`}
               >
                 CSV (point-virgule, Excel)
@@ -66,14 +72,20 @@ export default function RunPage() {
             {groupByUnit(run.model.states).map((vars) => (
               <RunChart
                 key={vars[0].unit}
-                result={run.result!}
-                variables={vars}
                 title={vars.map((v) => v.description).join(", ")}
+                unit={vars[0].unit}
+                lines={vars.map((v) => ({
+                  key: v.name,
+                  label: `${v.description} (${v.name})`,
+                  t: run.result!.time_s,
+                  y: run.result!.series[v.name],
+                }))}
               />
             ))}
           </div>
         </Panel>
       )}
+      {run.status === "succeeded" && <CompareWith run={run} />}
       <Panel title="Traçabilité">
         <Tabs
           label="Détails du run"
@@ -89,13 +101,6 @@ export default function RunPage() {
       </Panel>
     </div>
   );
-}
-
-function groupByUnit(states: Variable[]): Variable[][] {
-  const groups = new Map<string, Variable[]>();
-  for (const v of states)
-    groups.set(v.unit, [...(groups.get(v.unit) ?? []), v]);
-  return [...groups.values()];
 }
 
 function RunHeader({ run }: { run: RunDetail }) {
@@ -232,5 +237,45 @@ function SolverLog({ run }: { run: RunDetail }) {
         </>
       )}
     </dl>
+  );
+}
+
+function CompareWith({ run }: { run: RunDetail }) {
+  const { data } = useResource<TwinRun[]>(`/twins/${run.twin_id}/runs`);
+  const others =
+    data?.filter((r) => r.status === "succeeded" && r.id !== run.id) ?? [];
+  return (
+    <Panel title="Comparer avec un autre run">
+      {others.length === 0 ? (
+        <p>
+          Aucun autre run réussi sur ce jumeau. Créez un second scénario dans le
+          studio pour comparer.
+        </p>
+      ) : (
+        // Formulaire GET natif : la comparaison s'ouvre même sans JavaScript.
+        <form action="/comparaison" className="flex flex-wrap items-end gap-3">
+          <input type="hidden" name="a" value={run.id} />
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium">Run à comparer (B)</span>
+            <select
+              name="b"
+              className="min-h-9 rounded-md border border-border-input bg-surface px-3"
+            >
+              {others.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.scenario_name} · {fmtDate(r.queued_at)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="submit"
+            className="min-h-9 rounded-md bg-primary-bg px-4 font-medium text-on-primary"
+          >
+            Comparer
+          </button>
+        </form>
+      )}
+    </Panel>
   );
 }

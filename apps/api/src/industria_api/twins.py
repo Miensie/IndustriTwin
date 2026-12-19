@@ -12,12 +12,12 @@ from sim_core.contract import Model
 from sim_core.solver import MAX_POINTS, ParameterError, SolverSettings, validate
 from sqlalchemy import func, select
 
-from industria_api import audit
+from industria_api import audit, report
 from industria_api.config import get_settings
 from industria_api.deps import OrgContext, now, require
 from industria_api.library import ModelCard, card, get_model
 from industria_api.security import Permission
-from industria_api.tables import Project, Scenario, SimulationRun, Twin, TwinVersion
+from industria_api.tables import Organization, Project, Scenario, SimulationRun, Twin, TwinVersion
 
 router = APIRouter(prefix="/api", tags=["twins"])
 
@@ -477,6 +477,25 @@ def list_runs(scenario_id: uuid.UUID, ctx: Viewer) -> list[RunSummary]:
     return [_run_summary(r) for r in rows]
 
 
+class TwinRun(RunSummary):
+    scenario_name: str
+
+
+@router.get("/twins/{twin_id}/runs")
+def list_twin_runs(twin_id: uuid.UUID, ctx: Viewer) -> list[TwinRun]:
+    """Runs de tous les scénarios du jumeau, les plus récents d'abord (choix d'une comparaison)."""
+    twin = _twin(ctx, twin_id)
+    rows = ctx.db.execute(
+        select(SimulationRun, Scenario.name)
+        .join(Scenario, Scenario.id == SimulationRun.scenario_id)
+        .join(TwinVersion, TwinVersion.id == Scenario.twin_version_id)
+        .where(TwinVersion.twin_id == twin.id)
+        .order_by(SimulationRun.queued_at.desc())
+        .limit(100)
+    )
+    return [TwinRun(**_run_summary(r).model_dump(), scenario_name=name) for r, name in rows]
+
+
 @router.get("/runs/{run_id}")
 def get_run(run_id: uuid.UUID, ctx: Viewer) -> RunDetail:
     r = _run(ctx, run_id)
@@ -525,4 +544,34 @@ def export_run_csv(
         buffer.getvalue(),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="run-{r.id}.csv"'},
+    )
+
+
+@router.get("/runs/{run_id}/report.pdf")
+def export_run_report(run_id: uuid.UUID, ctx: Viewer) -> Response:
+    r = _run(ctx, run_id)
+    if r.status != "succeeded" or r.result is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ce run n'a pas de résultat à exporter.")
+    scenario = _scenario(ctx, r.scenario_id)
+    twin = ctx.db.get_one(Twin, _version(ctx, scenario.twin_version_id).twin_id)
+    org = ctx.db.get_one(Organization, ctx.org_id)
+    html = report.build_html(
+        r,
+        get_model(r.model_id, r.model_version),
+        twin=twin.name,
+        scenario=scenario.name,
+        org=org.name,
+    )
+    audit.record(
+        ctx.db,
+        "run.report_exported",
+        org_id=ctx.org_id,
+        actor=ctx.user.id,
+        target_type="run",
+        target_id=r.id,
+    )
+    return Response(
+        report.render_pdf(html),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="rapport-{r.id}.pdf"'},
     )

@@ -1,5 +1,7 @@
 """Jumeaux, scénarios, runs : du formulaire jusqu'au résultat du worker."""
 
+import re
+import zlib
 from typing import Any
 
 import pytest
@@ -46,6 +48,8 @@ def test_library_exposes_documented_models(register: Register) -> None:
     tank = models["heated-tank"]
     assert tank["equations"] and tank["assumptions"] and tank["limits"]
     assert {p["name"]: p["unit"] for p in tank["parameters"]}["Q_heat"] == "W"
+    cstr = {p["name"]: p["unit"] for p in models["cstr-first-order"]["parameters"]}
+    assert cstr["F"] == "m³/s"  # notation d'ingénieur, pas la forme pint m**3/s
 
 
 def test_run_result_is_identical_to_a_direct_sim_core_call(register: Register) -> None:
@@ -210,3 +214,61 @@ def test_twins_and_runs_of_another_organization_are_invisible(register: Register
         ).status_code
         == 404
     )
+
+
+def test_twin_runs_list_every_scenario(register: Register) -> None:
+    client = register("eng@a.example")
+    t = twin(client)
+    for name in ("A", "B"):
+        s = client.post(
+            f"/api/twin-versions/{t['latest_version']['id']}/scenarios", json={"name": name}
+        ).json()
+        client.post(f"/api/scenarios/{s['id']}/runs")
+    runs = client.get(f"/api/twins/{t['id']}/runs").json()
+    assert [r["scenario_name"] for r in runs] == ["B", "A"]
+    other = register("bob@b.example", "B")
+    assert other.get(f"/api/twins/{t['id']}/runs").status_code == 404
+
+
+def test_pdf_report_is_tagged_and_escaped(register: Register) -> None:
+    client = register("eng@a.example")
+    t = twin(client)
+    s = scenario(
+        client, t["latest_version"]["id"], name="<script>x</script>", overrides={"T_in": 400.0}
+    )  # hors domaine : l'avertissement doit figurer
+    pending = client.post(f"/api/scenarios/{s['id']}/runs").json()
+    assert client.get(f"/api/runs/{pending['id']}/report.pdf").status_code == 409
+    worker.process_one()
+    r = client.get(f"/api/runs/{pending['id']}/report.pdf")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf"
+    pdf = r.content
+    assert pdf.startswith(b"%PDF")
+    # Le catalogue est dans des flux compressés : on les décompresse pour lire la structure.
+    streams = re.findall(rb"stream\r?\n(.*?)\r?\nendstream", pdf, re.S)
+    raw = pdf + b"".join(zlib.decompress(m) for m in streams if m[:1] == b"x")
+    assert b"/StructTreeRoot" in raw and b"/Lang" in raw and b"/Alt" in raw
+    from industria_api.report import build_html
+    from industria_api.tables import SimulationRun
+
+    run = SimulationRun(
+        **{
+            k: v
+            for k, v in client.get(f"/api/runs/{pending['id']}").json().items()
+            if k
+            in {
+                "status",
+                "inputs",
+                "result",
+                "warnings",
+                "solver_report",
+                "sim_core_version",
+                "fingerprint",
+            }
+        }
+    )
+    run.queued_at = __import__("datetime").datetime.now()
+    html = build_html(run, LIBRARY["heated-tank"], twin="T", scenario=s["name"], org="O")
+    assert "<script>" not in html and "&lt;script&gt;" in html
+    assert "domaine validé" in html and 'alt="Courbe de' in html
+    other = register("bob@b.example", "B")
+    assert other.get(f"/api/runs/{pending['id']}/report.pdf").status_code == 404

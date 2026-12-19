@@ -40,6 +40,16 @@ class ModelCard(BaseModel):
     default_method: str
 
 
+_SUPERSCRIPTS = (("**-1", "⁻¹"), ("**2", "²"), ("**3", "³"), ("*", "·"))
+
+
+def pretty_unit(unit: str) -> str:
+    """Notation d'ingénieur pour l'affichage (m**3/s → m³/s) ; les données gardent la forme pint."""
+    for raw, shown in _SUPERSCRIPTS:
+        unit = unit.replace(raw, shown)
+    return unit
+
+
 def _finite(x: float) -> float | None:
     return x if math.isfinite(x) else None
 
@@ -48,7 +58,7 @@ def _variable(v: Variable) -> VariableOut:
     return VariableOut(
         name=v.name,
         symbol=v.symbol,
-        unit=v.unit,
+        unit=pretty_unit(v.unit),
         description=v.description,
         default=v.default,
         bounds=(_finite(v.bounds[0]), _finite(v.bounds[1])),

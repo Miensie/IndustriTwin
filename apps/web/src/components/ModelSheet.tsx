@@ -15,8 +15,15 @@ export function ModelSheet({
       <p>{model.summary}</p>
       <div>
         <H className="mb-1 font-semibold">Équations</H>
-        {model.equations.map((eq) => (
-          <div key={eq} className="overflow-x-auto py-1">
+        {model.equations.map((eq, i) => (
+          // Focalisable : une équation plus large que l'écran se fait défiler au clavier.
+          <div
+            key={eq}
+            role="group"
+            aria-label={`Équation ${i + 1}`}
+            tabIndex={0}
+            className="overflow-x-auto py-1"
+          >
             <Equation tex={eq} />
           </div>
         ))}

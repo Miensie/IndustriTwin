@@ -3,33 +3,33 @@
 import * as echarts from "echarts";
 import { useEffect, useId, useRef, useState } from "react";
 import { fmt } from "@/lib/client";
-import type { Variable } from "@/lib/types";
 
-type Result = {
-  time_s: number[];
-  series: Record<string, number[]>;
-  units: Record<string, string>;
-};
+/** Une courbe ; chaque courbe a sa propre grille de temps (runs d'horizons différents). */
+export type Line = { key: string; label: string; t: number[]; y: number[] };
 
 const TABLE_ROWS = 50;
 
-/** Courbes d'un groupe de variables de même unité, avec tableau de données équivalent. */
+const sample = (n: number) => {
+  const step = Math.max(1, Math.ceil(n / TABLE_ROWS));
+  return [...Array(n).keys()].filter((i) => i % step === 0 || i === n - 1);
+};
+
+/** Courbes de même unité, avec cases à cocher et tableau de données équivalent. */
 export function RunChart({
-  result,
-  variables,
   title,
+  unit,
+  lines,
 }: {
-  result: Result;
-  variables: Variable[];
   title: string;
+  unit: string;
+  lines: Line[];
 }) {
   const id = useId();
   const container = useRef<HTMLDivElement>(null);
-  const [shown, setShown] = useState<string[]>(variables.map((v) => v.name));
-  const unit = variables[0].unit;
-  const hours = result.time_s[result.time_s.length - 1] >= 7200;
+  const [shown, setShown] = useState<string[]>(lines.map((l) => l.key));
+  const hours = Math.max(...lines.map((l) => l.t[l.t.length - 1])) >= 7200;
   const tUnit = hours ? "h" : "s";
-  const t = result.time_s.map((x) => (hours ? x / 3600 : x));
+  const tx = (x: number) => (hours ? x / 3600 : x);
 
   useEffect(() => {
     const el = container.current;
@@ -66,17 +66,18 @@ export function RunChart({
         nameLocation: "middle",
         nameGap: 30,
         min: 0,
-        max: t[t.length - 1],
       },
       yAxis: { type: "value", name: `[${unit}]`, scale: true },
       dataZoom: [{ type: "inside" }],
-      series: variables
-        .filter((v) => shown.includes(v.name))
-        .map((v) => ({
-          name: `${v.description} (${v.name})`,
+      series: lines
+        .filter((l) => shown.includes(l.key))
+        .map((l, i) => ({
+          name: l.label,
           type: "line",
           showSymbol: false,
-          data: t.map((x, i) => [x, result.series[v.name][i]]),
+          // Pointillés en plus de la couleur : les courbes se distinguent sans la couleur.
+          lineStyle: { type: i % 2 ? "dashed" : "solid" },
+          data: l.t.map((x, j) => [tx(x), l.y[j]]),
         })),
     });
     const resize = new ResizeObserver(() => chart.resize());
@@ -85,32 +86,32 @@ export function RunChart({
       resize.disconnect();
       chart.dispose();
     };
-  }, [result, variables, shown, t, tUnit, unit, title]);
+  });
 
-  const step = Math.max(1, Math.ceil(t.length / TABLE_ROWS));
-  const rows = t
-    .map((x, i) => i)
-    .filter((i) => i % step === 0 || i === t.length - 1);
+  // Un seul axe de temps dans le tableau quand toutes les courbes partagent la même grille.
+  const shared = lines.every((l) => l.t === lines[0].t);
+  const n = Math.max(...lines.map((l) => l.t.length));
+  const rows = sample(n);
   return (
     <figure className="flex flex-col gap-3">
       <figcaption className="font-semibold">{title}</figcaption>
-      {variables.length > 1 && (
+      {lines.length > 1 && (
         <fieldset className="flex flex-wrap gap-4">
-          <legend className="sr-only">Variables affichées</legend>
-          {variables.map((v) => (
-            <label key={v.name} className="flex min-h-6 items-center gap-2">
+          <legend className="sr-only">Courbes affichées</legend>
+          {lines.map((l) => (
+            <label key={l.key} className="flex min-h-6 items-center gap-2">
               <input
                 type="checkbox"
-                checked={shown.includes(v.name)}
+                checked={shown.includes(l.key)}
                 onChange={(e) =>
                   setShown(
                     e.target.checked
-                      ? [...shown, v.name]
-                      : shown.filter((n) => n !== v.name),
+                      ? [...shown, l.key]
+                      : shown.filter((k) => k !== l.key),
                   )
                 }
               />
-              {v.description} ({v.name})
+              {l.label}
             </label>
           ))}
         </fieldset>
@@ -124,7 +125,7 @@ export function RunChart({
       />
       <details>
         <summary className="cursor-pointer">
-          Tableau des valeurs ({rows.length} points sur {t.length})
+          Tableau des valeurs (échantillon de {rows.length} points)
         </summary>
         <div className="mt-2 max-h-96 overflow-auto">
           <table
@@ -136,25 +137,44 @@ export function RunChart({
             </caption>
             <thead>
               <tr>
-                <th scope="col" className="px-2">
-                  t [{tUnit}]
-                </th>
-                {variables.map((v) => (
-                  <th key={v.name} scope="col" className="px-2">
-                    {v.name} [{v.unit}]
+                {shared && (
+                  <th scope="col" className="px-2">
+                    t [{tUnit}]
                   </th>
-                ))}
+                )}
+                {lines.map((l) => [
+                  !shared && (
+                    <th key={`${l.key}-t`} scope="col" className="px-2">
+                      t [{tUnit}] ({l.label})
+                    </th>
+                  ),
+                  <th key={l.key} scope="col" className="px-2">
+                    {l.label} [{unit}]
+                  </th>,
+                ])}
               </tr>
             </thead>
             <tbody>
               {rows.map((i) => (
                 <tr key={i} className="border-t border-border-subtle">
-                  <td className="px-2">{fmt(t[i])}</td>
-                  {variables.map((v) => (
-                    <td key={v.name} className="px-2">
-                      {fmt(result.series[v.name][i])}
-                    </td>
-                  ))}
+                  {shared && <td className="px-2">{fmt(tx(lines[0].t[i]))}</td>}
+                  {lines.map((l) => {
+                    // Même position relative dans chaque série quand les grilles diffèrent.
+                    const j =
+                      n === 1
+                        ? 0
+                        : Math.round((i * (l.t.length - 1)) / (n - 1));
+                    return [
+                      !shared && (
+                        <td key={`${l.key}-t`} className="px-2">
+                          {fmt(tx(l.t[j]))}
+                        </td>
+                      ),
+                      <td key={l.key} className="px-2">
+                        {fmt(l.y[j])}
+                      </td>,
+                    ];
+                  })}
                 </tr>
               ))}
             </tbody>

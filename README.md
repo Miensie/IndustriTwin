@@ -15,7 +15,7 @@ Dossier de conception : [docs/00-synthese.md](docs/00-synthese.md).
 
 ## Démarrer en local
 
-Prérequis : Node.js 24 ; WSL2 Ubuntu avec Python 3.14, [uv](https://docs.astral.sh/uv/) et PostgreSQL 17 (voir [ADR 0002](docs/adr/0002-environnement-et-securite-phase-2.md) : le backend tourne dans WSL car Windows bloque les modules Python compilés).
+Prérequis : Node.js 24 ; WSL2 Ubuntu avec Python 3.14, Pango (rendu des rapports PDF : `sudo apt install libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core`), [uv](https://docs.astral.sh/uv/) et PostgreSQL 17 (voir [ADR 0002](docs/adr/0002-environnement-et-securite-phase-2.md) : le backend tourne dans WSL car Windows bloque les modules Python compilés).
 
 1. Créer les rôles et bases (une fois) : `sudo -u postgres psql -v owner_pw=... -v app_pw=... -f infra/init-roles.sql` dans WSL, puis copier `.env.example` en `.env` avec ces mots de passe.
 2. Dans WSL, depuis le dossier du projet :
@@ -50,3 +50,17 @@ Sous Windows :
 ```powershell
 npm --prefix apps/web run lint ; npm --prefix apps/web run typecheck ; npm --prefix apps/web run build
 ```
+
+## Tests de bout en bout (Playwright + axe-core)
+
+Le test parcourt l'application dans un navigateur (inscription, jumeau, deux scénarios, comparaison, exports) et échoue s'il trouve une violation d'accessibilité « serious » ou « critical », en thème clair et en thème sombre.
+
+1. Ajouter `MAIL_OUTBOX=.outbox` au `.env` : l'API dépose alors les e-mails dans ce dossier, où le test lit le lien de vérification.
+2. Lancer l'API, le worker et le site (voir plus haut).
+3. Sous Windows (le test utilise Edge, déjà installé) :
+
+```powershell
+npm --prefix apps/web run e2e
+```
+
+Si le site n'écoute pas sur le port 3000, définir `E2E_BASE_URL` (par exemple `http://localhost:3001`).

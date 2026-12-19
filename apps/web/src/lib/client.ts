@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import type { Variable } from "@/lib/types";
 
 /** Erreur de l'API, avec la liste des problèmes de saisie quand il y en a. */
 export class ApiError extends Error {
@@ -116,3 +117,22 @@ export const fmtDate = (iso: string) =>
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(iso));
+
+/** Regroupe les variables par unité : une courbe par unité, jamais deux échelles sur un axe. */
+export function groupByUnit(states: Variable[]): Variable[][] {
+  const groups = new Map<string, Variable[]>();
+  for (const v of states)
+    groups.set(v.unit, [...(groups.get(v.unit) ?? []), v]);
+  return [...groups.values()];
+}
+
+/** Écart signé avec flèche : la couleur n'est jamais seule à porter le sens (docs/05 §4.5). */
+export function delta(a: number, b: number): string {
+  if (a === b) return "= identique";
+  const arrow = b > a ? "▲" : "▼";
+  const sign = b > a ? "+" : "−";
+  const abs = fmt(Math.abs(b - a));
+  return a === 0
+    ? `${sign}${abs} ${arrow}`
+    : `${sign}${abs} (${sign}${fmt(Math.abs(((b - a) / a) * 100))} %) ${arrow}`;
+}

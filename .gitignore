@@ -33,3 +33,6 @@ graphify-out/
 # Système
 .DS_Store
 Thumbs.db
+
+# E-mails déposés par les tests de bout en bout
+.outbox/

@@ -13,6 +13,7 @@ dependencies = [
     "argon2-cffi>=23.1",
     "pydantic-settings>=2.6",
     "email-validator>=2.2",
+    "weasyprint>=66",
 ]
 
 [tool.uv.sources]

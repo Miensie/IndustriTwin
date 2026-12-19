@@ -1,5 +1,7 @@
 """Authentification : inscription, vérification, connexion, sessions, réinitialisation."""
 
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 from support import PASSWORD, FakeMailer, Register, new_client
@@ -127,3 +129,13 @@ def test_anonymous_requests_are_refused() -> None:
     client = new_client()
     assert client.get("/api/me").status_code == 401
     assert client.get("/api/projects").status_code == 401
+
+
+def test_outbox_mailer_writes_one_file_per_email(tmp_path: Path) -> None:
+    import json
+
+    from industria_api.mail import Email, OutboxMailer
+
+    OutboxMailer(str(tmp_path / "outbox")).send(Email("a@x.example", "Sujet", "Lien : http://x"))
+    (file,) = (tmp_path / "outbox").iterdir()
+    assert json.loads(file.read_text(encoding="utf-8"))["to"] == "a@x.example"

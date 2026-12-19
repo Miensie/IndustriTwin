@@ -42,3 +42,7 @@ pythonpath = ["apps/api/tests"]
 [tool.mypy]
 strict = true
 python_version = "3.14"
+
+[[tool.mypy.overrides]]
+module = ["weasyprint", "weasyprint.*"]  # sans annotations de types
+ignore_missing_imports = true
