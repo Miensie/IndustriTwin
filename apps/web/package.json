@@ -23,7 +23,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.1",
-    "@tailwindcss/turbopack": "4.3.3",
+    "@tailwindcss/turbopack": "4.3.5",
     "@types/katex": "^0.16.8",
     "@types/node": "^20",
     "@types/react": "^19",
