@@ -17,9 +17,9 @@
 
 | Catégorie | Éléments |
 |---|---|
-| **Déjà opérationnel** | Poste de dev : Node 24, uv, Git, VS Code, WSL2. Outillage agent : Graphify, skills agent-skills. **Aucune fonctionnalité produit.** |
+| **Déjà opérationnel** | Poste de dev : Node 24, uv, Git, VS Code, WSL2. Outillage agent : Graphify, skills agent-skills. **Phase 0 :** monorepo, API FastAPI et page Next.js reliées, CI écrite (jamais exécutée, pas de remote). **Phase 1 :** `sim-core` (contrat de modèle, solveur SciPy, garde-fous d'entrée, empreinte) avec M1 et M3 validés contre leurs solutions analytiques. Aucune fonctionnalité utilisateur encore. |
 | **Incomplet** | Environnement : Docker et PostgreSQL absents. Fait le 2026-12-19 : dépôt Git initialisé, Python 3.14 + NumPy/SciPy/pint installés et testés. Doublon Graphify (hooks + plugin dont le serveur MCP ne se connecte pas). |
-| **À développer (MVP)** | Comptes, organisations, RBAC + RLS ; projets et jumeaux ; `sim-core` + modèles M1–M5 ; worker et file ; résultats, scénarios, comparaison ; import CSV/XLSX ; calibration simple ; copilote avec garde-fous ; rapports PDF ; design system FR/EN |
+| **À développer (MVP)** | Comptes, organisations, RBAC + RLS ; projets et jumeaux ; modèles M2, M4, M5 ; worker et file ; résultats, scénarios, comparaison ; import CSV/XLSX ; calibration simple ; copilote avec garde-fous ; rapports PDF ; design system FR/EN |
 | **Étude scientifique nécessaire** | Cas de référence de validation M2/M4/M5 ; extrusion non newtonienne ; fermentation brassicole ; procédés avec recyclage et DAE ; incertitude de calibration ; langage d'équations utilisateur sûr |
 | **Versions futures** | Live twin (passerelle edge, OPC UA/MQTT en lecture seule, TimescaleDB) ; optimisation ; modèles hybrides et ML ; 3D ; FMU/Modelica ; OpenFOAM ; jumeau d'usine ; SSO ; facturation Stripe ; offre GxP |
 
