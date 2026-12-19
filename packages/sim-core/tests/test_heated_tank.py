@@ -19,7 +19,7 @@ def analytic(t: np.ndarray, p: dict[str, float], t0: float) -> np.ndarray:
         p["m_dot_in"] * p["cp"] * p["T_in"] + p["Q_heat"] + p["UA"] * p["T_amb"] - p["Q_cool"]
     ) / mc
     growth = t if b == 0 else -np.expm1(-b * t) / b
-    return t0 + (a - b * t0) * growth
+    return np.asarray(t0 + (a - b * t0) * growth, dtype=np.float64)
 
 
 def defaults() -> dict[str, float]:

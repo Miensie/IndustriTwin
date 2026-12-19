@@ -7,12 +7,22 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 from scipy.integrate import solve_ivp
 
 from sim_core import __version__
-from sim_core.contract import DomainWarning, FloatArray, Model, RunResult, SolverStats, Variable
+from sim_core.contract import (
+    METHODS,
+    DomainWarning,
+    FloatArray,
+    Method,
+    Model,
+    RunResult,
+    SolverStats,
+    Variable,
+)
 
 MAX_POINTS = 10_000
 
@@ -54,7 +64,7 @@ def _resolve(
 def _check_settings(s: SolverSettings, horizon: float, method: str, problems: list[str]) -> None:
     if not (np.isfinite(horizon) and horizon > 0):
         problems.append("l'horizon doit être un nombre fini strictement positif")
-    if method not in {"RK45", "DOP853", "BDF", "Radau", "LSODA"}:
+    if method not in METHODS:
         problems.append(f"méthode de résolution inconnue : « {method} »")
     if not 1e-12 <= s.rtol <= 1e-2:
         problems.append("rtol doit être compris entre 1e-12 et 1e-2")
@@ -129,14 +139,18 @@ def simulate(
         lambda t, y: model.rhs(t, y, params),
         (0.0, horizon),
         np.array(list(y0.values()), dtype=np.float64),
-        method=method,
+        method=cast(Method, method),  # validée par _check_settings
         rtol=s.rtol,
         atol=s.atol,
         dense_output=True,
     )
-    ok = bool(sol.success)
-    time = np.linspace(0.0, horizon, s.n_points) if ok else np.asarray(sol.t, dtype=np.float64)
-    values = sol.sol(time) if ok else np.asarray(sol.y, dtype=np.float64)
+    dense = sol.sol
+    ok = bool(sol.success) and dense is not None
+    if dense is not None and ok:
+        time = np.linspace(0.0, horizon, s.n_points)
+        values = np.asarray(dense(time), dtype=np.float64)
+    else:
+        time, values = np.asarray(sol.t, dtype=np.float64), np.asarray(sol.y, dtype=np.float64)
     if ok and not np.all(np.isfinite(values)):
         ok, message = False, "Le solveur a produit des valeurs non finies."
     else:

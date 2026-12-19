@@ -6,7 +6,7 @@ frontières (API, interface) avec pint.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Literal, get_args
 
 import numpy as np
 import numpy.typing as npt
@@ -14,6 +14,9 @@ import pint
 
 FloatArray = npt.NDArray[np.float64]
 Rhs = Callable[[float, FloatArray, Mapping[str, float]], FloatArray]
+
+Method = Literal["RK45", "DOP853", "BDF", "Radau", "LSODA"]
+METHODS: tuple[str, ...] = get_args(Method)
 
 UNITS = pint.UnitRegistry()
 
@@ -52,7 +55,7 @@ class Model:
     states: tuple[Variable, ...]  # défaut = condition initiale
     rhs: Rhs
     default_horizon_s: float
-    default_method: Literal["RK45", "DOP853", "BDF", "Radau", "LSODA"] = "LSODA"
+    default_method: Method = "LSODA"
 
     def __post_init__(self) -> None:
         names = [v.name for v in (*self.parameters, *self.states)]
