@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+/* Jetons du design system (docs/05 §4.2). Contrastes vérifiés dans ce document. */
+:root {
+  --bg: #f7f9fc;
+  --surface: #ffffff;
+  --text: #0b1220;
+  --text-muted: #475569;
+  --focus-ring: #1d4ed8;
+  --danger: #b91c1c;
+  --success: #15803d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a1428;
+    --surface: #111e36;
+    --text: #e6edf7;
+    --text-muted: #94a3b8;
+    --focus-ring: #60a5fa;
+    --danger: #f87171;
+    --success: #4ade80;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-text: var(--text);
+  --color-text-muted: var(--text-muted);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-plex-mono);
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-inter), system-ui, sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

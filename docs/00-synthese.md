@@ -1,0 +1,35 @@
+# INDUSTRIA TWIN — Dossier de conception initial
+
+> MODEL. SIMULATE. PREDICT. OPTIMIZE. · Première mission · 2026-12-19 · **En attente de validation : aucun code produit.**
+
+## Sommaire
+
+| # | Livrable | Document |
+|---|---|---|
+| 1–2 | Audit de l'environnement, diagnostic technique et sécurité | [01-audit-environnement.md](01-audit-environnement.md) |
+| 3, 8 | Architecture cible, choix technologiques justifiés | [02-architecture-et-technologies.md](02-architecture-et-technologies.md) |
+| 4 | Cahier des charges du MVP (dont les 5 modèles et leurs équations) | [03-cahier-des-charges-mvp.md](03-cahier-des-charges-mvp.md) |
+| 5 | Modèle de données initial, permissions, quotas | [04-modele-de-donnees-et-permissions.md](04-modele-de-donnees-et-permissions.md) |
+| 6–7 | Parcours UX/UI, design system | [05-ux-et-design-system.md](05-ux-et-design-system.md) |
+| 9–11 | Roadmap, coûts d'exploitation, sécurité, risques | [06-roadmap-couts-risques.md](06-roadmap-couts-risques.md) |
+
+## État des lieux
+
+| Catégorie | Éléments |
+|---|---|
+| **Déjà opérationnel** | Poste de dev : Node 24, uv, Git, VS Code, WSL2. Outillage agent : Graphify, skills agent-skills. **Aucune fonctionnalité produit.** |
+| **Incomplet** | Environnement : Docker et PostgreSQL absents. Fait le 2026-12-19 : dépôt Git initialisé, Python 3.14 + NumPy/SciPy/pint installés et testés. Doublon Graphify (hooks + plugin dont le serveur MCP ne se connecte pas). |
+| **À développer (MVP)** | Comptes, organisations, RBAC + RLS ; projets et jumeaux ; `sim-core` + modèles M1–M5 ; worker et file ; résultats, scénarios, comparaison ; import CSV/XLSX ; calibration simple ; copilote avec garde-fous ; rapports PDF ; design system FR/EN |
+| **Étude scientifique nécessaire** | Cas de référence de validation M2/M4/M5 ; extrusion non newtonienne ; fermentation brassicole ; procédés avec recyclage et DAE ; incertitude de calibration ; langage d'équations utilisateur sûr |
+| **Versions futures** | Live twin (passerelle edge, OPC UA/MQTT en lecture seule, TimescaleDB) ; optimisation ; modèles hybrides et ML ; 3D ; FMU/Modelica ; OpenFOAM ; jumeau d'usine ; SSO ; facturation Stripe ; offre GxP |
+
+## Décisions
+
+Validées le 2026-12-19 et consignées dans [adr/0001-decisions-fondatrices.md](adr/0001-decisions-fondatrices.md) :
+
+- monolithe modulaire FastAPI + Next.js en monorepo ;
+- file de jobs PostgreSQL ;
+- authentification maison ;
+- cloud européen ;
+- périmètre du MVP limité aux modèles M1–M5 ;
+- développement réalisé par l'agent IA.

@@ -1,0 +1,42 @@
+[project]
+name = "industria-twin"
+version = "0.0.0"
+requires-python = ">=3.14,<3.15"
+dependencies = ["sim-core", "industria-api"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+sim-core = { workspace = true }
+industria-api = { workspace = true }
+
+[tool.uv.workspace]
+members = ["packages/sim-core", "apps/api"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "hypothesis>=6",
+    "mypy>=1.15",
+    "ruff>=0.11",
+    "httpx2",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "S", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101"]
+
+[tool.pytest.ini_options]
+testpaths = ["packages/sim-core/tests", "apps/api/tests"]
+addopts = "--import-mode=importlib"
+
+[tool.mypy]
+strict = true
+python_version = "3.14"
