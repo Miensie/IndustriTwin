@@ -11,8 +11,26 @@ permissions:
 jobs:
   python:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-superuser
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # Mots de passe jetables, valables seulement dans le conteneur éphémère de la CI.
+      TEST_DATABASE_URL: postgresql+psycopg://industria_app:ci-app@127.0.0.1:5432/industria_test
+      TEST_DATABASE_ADMIN_URL: postgresql+psycopg://industria_owner:ci-owner@127.0.0.1:5432/industria_test
     steps:
       - uses: actions/checkout@v4
+      - name: Rôles et bases PostgreSQL
+        env:
+          PGPASSWORD: ci-superuser
+        run: >-
+          psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1
+          -v owner_pw=ci-owner -v app_pw=ci-app -f infra/init-roles.sql
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.14"

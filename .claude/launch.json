@@ -3,14 +3,33 @@
   "configurations": [
     {
       "name": "api",
-      "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "uvicorn", "industria_api.main:app", "--port", "8000"],
+      "runtimeExecutable": "wsl.exe",
+      "runtimeArgs": [
+        "-d",
+        "Ubuntu",
+        "-e",
+        "sh",
+        "/mnt/c/Mes Projets/Industrie IA twin/wsl-run.sh",
+        "uv",
+        "run",
+        "uvicorn",
+        "industria_api.main:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8000"
+      ],
       "port": 8000
     },
     {
       "name": "web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "apps/web", "run", "dev"],
+      "runtimeArgs": [
+        "--prefix",
+        "apps/web",
+        "run",
+        "dev"
+      ],
       "port": 3000
     }
   ]
