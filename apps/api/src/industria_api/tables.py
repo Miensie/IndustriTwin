@@ -117,3 +117,73 @@ class AuditEvent(Base):
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
+
+
+class Twin(Base):
+    __tablename__ = "twins"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id"))
+    name: Mapped[str] = mapped_column(String(200))
+    model_id: Mapped[str] = mapped_column(String(80))
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class TwinVersion(Base):
+    __tablename__ = "twin_versions"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    twin_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("twins.id"))
+    number: Mapped[int] = mapped_column()
+    model_id: Mapped[str] = mapped_column(String(80))
+    model_version: Mapped[str] = mapped_column(String(20))
+    parameters: Mapped[dict[str, float]] = mapped_column(JSONB)
+    initial_state: Mapped[dict[str, float]] = mapped_column(JSONB)
+    comment: Mapped[str] = mapped_column(String(500), default="")
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+
+
+class Scenario(Base):
+    __tablename__ = "scenarios"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    twin_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("twin_versions.id"))
+    name: Mapped[str] = mapped_column(String(200))
+    overrides: Mapped[dict[str, float]] = mapped_column(JSONB)
+    initial_state: Mapped[dict[str, float]] = mapped_column(JSONB)
+    settings: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+
+
+class SimulationRun(Base):
+    __tablename__ = "simulation_runs"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    scenario_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("scenarios.id"))
+    status: Mapped[str] = mapped_column(String(10))
+    inputs: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    model_id: Mapped[str] = mapped_column(String(80))
+    model_version: Mapped[str] = mapped_column(String(20))
+    sim_core_version: Mapped[str | None] = mapped_column(String(20))
+    fingerprint: Mapped[str | None] = mapped_column(String(64))
+    solver_report: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    warnings: Mapped[list[dict[str, str]] | None] = mapped_column(JSONB)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    error: Mapped[str | None] = mapped_column(Text)
+    cpu_seconds: Mapped[float | None] = mapped_column()
+    requested_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    queued_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

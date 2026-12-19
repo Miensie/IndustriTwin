@@ -20,7 +20,7 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Description = Annotated[str, Field(max_length=5000)]
 
 Viewer = Annotated[OrgContext, Depends(require(Permission.VIEW))]
-Editor = Annotated[OrgContext, Depends(require(Permission.EDIT_PROJECTS))]
+Editor = Annotated[OrgContext, Depends(require(Permission.EDIT))]
 
 NOT_FOUND = HTTPException(status.HTTP_404_NOT_FOUND, "Projet introuvable.")
 

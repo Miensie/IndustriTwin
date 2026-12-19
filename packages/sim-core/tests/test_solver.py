@@ -5,7 +5,7 @@ import math
 import pytest
 from sim_core.contract import UNITS
 from sim_core.models import CSTR, HEATED_TANK, LIBRARY
-from sim_core.solver import MAX_POINTS, ParameterError, SolverSettings, simulate
+from sim_core.solver import MAX_POINTS, ParameterError, SolverSettings, simulate, validate
 
 
 @pytest.mark.parametrize(
@@ -56,3 +56,11 @@ def test_library_models_declare_si_units_and_documentation() -> None:
             # unité cohérente avec le SI : conversion vers base SI de facteur 1
             q = UNITS.Quantity(1.0, v.unit)
             assert math.isclose(q.to_base_units().magnitude, 1.0), (model.id, v.name)
+
+
+def test_validate_fills_defaults_without_computing() -> None:
+    inputs = validate(CSTR, {"T": 340.0})
+    assert inputs.parameters["T"] == 340.0
+    assert inputs.parameters["V"] == 1.0  # valeur par défaut
+    assert inputs.horizon_s == CSTR.default_horizon_s
+    assert inputs.method == CSTR.default_method

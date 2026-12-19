@@ -24,6 +24,8 @@ Prérequis : Node.js 24 ; WSL2 Ubuntu avec Python 3.14, [uv](https://docs.astral
 sh wsl-run.sh uv sync
 sh wsl-run.sh uv run alembic -c apps/api/alembic.ini upgrade head
 sh wsl-run.sh uv run uvicorn industria_api.main:app --port 8000
+# dans un second terminal : le worker qui exécute les simulations
+sh wsl-run.sh uv run python -m industria_api.worker
 ```
 
 3. Sous Windows :

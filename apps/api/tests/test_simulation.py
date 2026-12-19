@@ -1,0 +1,208 @@
+"""Jumeaux, scénarios, runs : du formulaire jusqu'au résultat du worker."""
+
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from industria_api import worker
+from industria_api.config import get_settings
+from sim_core.models import LIBRARY
+from sim_core.solver import SolverSettings, simulate
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.exc import DBAPIError
+from support import DbSettings, FakeMailer, Register
+
+
+def project(client: TestClient) -> str:
+    return str(client.post("/api/projects", json={"name": "P", "sector": "food"}).json()["id"])
+
+
+def twin(client: TestClient, model_id: str = "heated-tank") -> dict[str, Any]:
+    r = client.post(
+        f"/api/projects/{project(client)}/twins", json={"name": "Cuve T-101", "model_id": model_id}
+    )
+    assert r.status_code == 201, r.text
+    return dict(r.json())
+
+
+def scenario(client: TestClient, version_id: str, **body: Any) -> dict[str, Any]:
+    r = client.post(f"/api/twin-versions/{version_id}/scenarios", json={"name": "S", **body})
+    assert r.status_code == 201, r.text
+    return dict(r.json())
+
+
+def run_to_completion(client: TestClient, scenario_id: str) -> dict[str, Any]:
+    r = client.post(f"/api/scenarios/{scenario_id}/runs")
+    assert r.status_code == 202, r.text
+    assert r.json()["status"] == "queued"
+    assert worker.process_one() == __import__("uuid").UUID(r.json()["id"])
+    return dict(client.get(f"/api/runs/{r.json()['id']}").json())
+
+
+def test_library_exposes_documented_models(register: Register) -> None:
+    client = register("eng@a.example")
+    models = {m["id"]: m for m in client.get("/api/library/models").json()}
+    assert set(models) == set(LIBRARY)
+    tank = models["heated-tank"]
+    assert tank["equations"] and tank["assumptions"] and tank["limits"]
+    assert {p["name"]: p["unit"] for p in tank["parameters"]}["Q_heat"] == "W"
+
+
+def test_run_result_is_identical_to_a_direct_sim_core_call(register: Register) -> None:
+    client = register("eng@a.example")
+    t = twin(client)
+    s = scenario(
+        client,
+        t["latest_version"]["id"],
+        overrides={"Q_heat": 80000.0},
+        settings={"horizon_s": 7200.0, "n_points": 101},
+    )
+    run = run_to_completion(client, s["id"])
+    assert run["status"] == "succeeded", run
+    p = t["latest_version"]["parameters"] | {"Q_heat": 80000.0}
+    direct = simulate(
+        LIBRARY["heated-tank"],
+        p,
+        t["latest_version"]["initial_state"],
+        SolverSettings(horizon_s=7200.0, n_points=101),
+    )
+    assert run["fingerprint"] == direct.fingerprint
+    assert run["result"]["series"]["T"] == direct.series["T"].tolist()
+    assert run["result"]["units"] == {"T": "K"}
+    assert run["solver_report"]["steps"] > 0 and run["cpu_seconds"] >= 0
+    assert run["model"]["equations"]  # la fiche du modèle accompagne le résultat
+
+
+def test_domain_warnings_reach_the_result(register: Register) -> None:
+    client = register("eng@a.example")
+    t = twin(client, "cstr-first-order")
+    run = run_to_completion(
+        client, scenario(client, t["latest_version"]["id"], overrides={"T": 700.0})["id"]
+    )
+    assert run["status"] == "succeeded"
+    assert [w["variable"] for w in run["warnings"]] == ["T"]
+
+
+def test_invalid_inputs_are_rejected_with_every_problem(register: Register) -> None:
+    client = register("eng@a.example")
+    t = twin(client)
+    r = client.post(
+        f"/api/twins/{t['id']}/versions", json={"parameters": {"m": -1.0, "inconnu": 2.0}}
+    )
+    assert r.status_code == 422
+    assert len(r.json()["detail"]["problems"]) == 2
+    r = client.post(
+        f"/api/twin-versions/{t['latest_version']['id']}/scenarios",
+        json={"name": "S", "overrides": {"cp": 0.0}},
+    )
+    assert r.status_code == 422
+
+
+def test_versions_are_numbered_and_immutable(register: Register) -> None:
+    client = register("eng@a.example")
+    t = twin(client)
+    v2 = client.post(
+        f"/api/twins/{t['id']}/versions",
+        json={"parameters": {"UA": 800.0}, "comment": "Isolation dégradée"},
+    ).json()
+    assert v2["number"] == 2 and v2["parameters"]["UA"] == 800.0
+    detail = client.get(f"/api/twins/{t['id']}").json()
+    assert [v["number"] for v in detail["versions"]] == [2, 1]
+    engine = create_engine(DbSettings().test_database_url)  # type: ignore[call-arg]
+    with engine.connect() as conn:
+        conn.execute(
+            text("SELECT set_config('app.org_id', :o, true)"),
+            {"o": client.get("/api/me").json()["active_organization_id"]},
+        )
+        with pytest.raises(DBAPIError, match="permission denied"):
+            conn.execute(text("UPDATE twin_versions SET comment = 'modifié'"))
+
+
+def test_csv_export_has_units_and_all_points(register: Register) -> None:
+    client = register("eng@a.example")
+    t = twin(client)
+    s = scenario(client, t["latest_version"]["id"], settings={"n_points": 11})
+    pending = client.post(f"/api/scenarios/{s['id']}/runs").json()
+    assert client.get(f"/api/runs/{pending['id']}/export.csv").status_code == 409
+    worker.process_one()
+    r = client.get(f"/api/runs/{pending['id']}/export.csv?sep=semicolon")
+    assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
+    lines = r.text.strip().splitlines()
+    assert lines[0] == "t [s];T [K]" and len(lines) == 12
+
+
+def test_runs_are_limited_per_organization(register: Register) -> None:
+    client = register("eng@a.example")
+    t = twin(client)
+    s = scenario(client, t["latest_version"]["id"])
+    for _ in range(3):
+        assert client.post(f"/api/scenarios/{s['id']}/runs").status_code == 202
+    assert client.post(f"/api/scenarios/{s['id']}/runs").status_code == 429
+
+
+def test_timeout_stops_the_computation(register: Register, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = register("eng@a.example")
+    t = twin(client)
+    s = scenario(client, t["latest_version"]["id"])
+    monkeypatch.setattr(get_settings(), "run_timeout_s", 0.01)
+    run = run_to_completion(client, s["id"])
+    assert run["status"] == "timeout" and "délai" in run["error"]
+    assert run["result"] is None
+
+
+def test_stale_running_runs_are_failed_not_lost(register: Register, admin_engine: Engine) -> None:
+    client = register("eng@a.example")
+    t = twin(client)
+    s = scenario(client, t["latest_version"]["id"])
+    run_id = client.post(f"/api/scenarios/{s['id']}/runs").json()["id"]
+    with admin_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE simulation_runs SET status = 'running', "
+                "started_at = now() - interval '1 day' WHERE id = :i"
+            ),
+            {"i": run_id},
+        )
+    assert worker.reap_stale() == 1
+    run = client.get(f"/api/runs/{run_id}").json()
+    assert run["status"] == "failed" and "Relancez" in run["error"]
+
+
+def test_roles_for_simulation(register: Register, mailer: FakeMailer) -> None:
+    owner = register("owner@a.example")
+    t = twin(owner)
+    s = scenario(owner, t["latest_version"]["id"])
+    for email, role, can_run in (
+        ("an@x.example", "analyst", True),
+        ("vi@x.example", "viewer", False),
+    ):
+        member = register(email, "X")
+        owner.post("/api/organization/invitations", json={"email": email, "role": role})
+        member.post("/api/invitations/accept", json={"token": mailer.token_for(email)})
+        assert (member.post(f"/api/scenarios/{s['id']}/runs").status_code == 202) is can_run
+        r = member.post(
+            f"/api/twin-versions/{t['latest_version']['id']}/scenarios", json={"name": "interdit"}
+        )
+        assert r.status_code == 403
+
+
+def test_twins_and_runs_of_another_organization_are_invisible(register: Register) -> None:
+    alice, bob = register("alice@a.example", "A"), register("bob@b.example", "B")
+    t = twin(alice)
+    s = scenario(alice, t["latest_version"]["id"])
+    run_id = alice.post(f"/api/scenarios/{s['id']}/runs").json()["id"]
+    for url in (
+        f"/api/twins/{t['id']}",
+        f"/api/twins/{t['id']}/scenarios",
+        f"/api/runs/{run_id}",
+        f"/api/runs/{run_id}/export.csv",
+        f"/api/scenarios/{s['id']}/runs",
+    ):
+        assert bob.get(url).status_code == 404, url
+    assert bob.post(f"/api/scenarios/{s['id']}/runs").status_code == 404
+    assert (
+        bob.post(
+            f"/api/twin-versions/{t['latest_version']['id']}/scenarios", json={"name": "x"}
+        ).status_code
+        == 404
+    )

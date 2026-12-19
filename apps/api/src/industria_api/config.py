@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     app_base_url: str = "http://localhost:3000"  # pour les liens envoyés par e-mail
     login_max_failures: int = 5  # par compte et par IP, sur la fenêtre ci-dessous
     login_window_minutes: int = 15
+    run_timeout_s: float = 60.0  # délai dur par run (docs/03 §5)
+    run_memory_mb: int = 1024  # mémoire max du processus de calcul
+    max_active_runs_per_org: int = 3  # runs en file ou en cours, par organisation
 
 
 @lru_cache

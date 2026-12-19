@@ -31,6 +31,22 @@
         "dev"
       ],
       "port": 3000
+    },
+    {
+      "name": "worker",
+      "runtimeExecutable": "wsl.exe",
+      "runtimeArgs": [
+        "-d",
+        "Ubuntu",
+        "-e",
+        "sh",
+        "/mnt/c/Mes Projets/Industrie IA twin/wsl-run.sh",
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "industria_api.worker"
+      ]
     }
   ]
 }

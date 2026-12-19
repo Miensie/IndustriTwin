@@ -114,6 +114,37 @@ def _domain_warnings(
     return warnings
 
 
+@dataclass(frozen=True)
+class ValidatedInputs:
+    parameters: dict[str, float]
+    initial_state: dict[str, float]
+    horizon_s: float
+    method: Method
+
+
+def validate(
+    model: Model,
+    parameters: Mapping[str, float] | None = None,
+    initial_state: Mapping[str, float] | None = None,
+    settings: SolverSettings | None = None,
+) -> ValidatedInputs:
+    """Complète les entrées par les valeurs par défaut et les contrôle, sans calculer.
+
+    Lève ``ParameterError`` avec la liste de tous les problèmes. Sert aussi à l'API pour
+    refuser une saisie avant de la mettre en file.
+    """
+    s = settings or SolverSettings()
+    horizon = model.default_horizon_s if s.horizon_s is None else float(s.horizon_s)
+    method = s.method or model.default_method
+    problems: list[str] = []
+    params = _resolve(model.parameters, parameters or {}, "paramètre", problems)
+    y0 = _resolve(model.states, initial_state or {}, "variable d'état", problems)
+    _check_settings(s, horizon, method, problems)
+    if problems:
+        raise ParameterError(problems)
+    return ValidatedInputs(params, y0, horizon, cast(Method, method))
+
+
 def simulate(
     model: Model,
     parameters: Mapping[str, float] | None = None,
@@ -126,20 +157,19 @@ def simulate(
     Un échec du solveur ne lève pas d'exception : il est rendu avec ``status="failed"``.
     """
     s = settings or SolverSettings()
-    horizon = model.default_horizon_s if s.horizon_s is None else float(s.horizon_s)
-    method = s.method or model.default_method
-    problems: list[str] = []
-    params = _resolve(model.parameters, parameters or {}, "paramètre", problems)
-    y0 = _resolve(model.states, initial_state or {}, "variable d'état", problems)
-    _check_settings(s, horizon, method, problems)
-    if problems:
-        raise ParameterError(problems)
+    inputs = validate(model, parameters, initial_state, s)
+    params, y0, horizon, method = (
+        inputs.parameters,
+        inputs.initial_state,
+        inputs.horizon_s,
+        inputs.method,
+    )
 
     sol = solve_ivp(
         lambda t, y: model.rhs(t, y, params),
         (0.0, horizon),
         np.array(list(y0.values()), dtype=np.float64),
-        method=cast(Method, method),  # validée par _check_settings
+        method=method,
         rtol=s.rtol,
         atol=s.atol,
         dense_output=True,

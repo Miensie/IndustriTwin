@@ -46,16 +46,17 @@ class Role(StrEnum):
 class Permission(StrEnum):
     MANAGE_ORGANIZATION = "manage_organization"
     MANAGE_MEMBERS = "manage_members"
-    EDIT_PROJECTS = "edit_projects"
+    EDIT = "edit"  # projets, jumeaux, scénarios
+    RUN_SIMULATIONS = "run_simulations"
     VIEW = "view"
     VIEW_AUDIT = "view_audit"
 
 
-# docs/04 §4. Les actions des phases suivantes (simulations, données, copilote) s'ajouteront ici.
+# docs/04 §4. Les actions des phases suivantes (données, copilote) s'ajouteront ici.
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.OWNER: frozenset(Permission),
     Role.ADMIN: frozenset(Permission) - {Permission.MANAGE_ORGANIZATION},
-    Role.ENGINEER: frozenset({Permission.EDIT_PROJECTS, Permission.VIEW}),
-    Role.ANALYST: frozenset({Permission.VIEW}),
+    Role.ENGINEER: frozenset({Permission.EDIT, Permission.RUN_SIMULATIONS, Permission.VIEW}),
+    Role.ANALYST: frozenset({Permission.RUN_SIMULATIONS, Permission.VIEW}),
     Role.VIEWER: frozenset({Permission.VIEW}),
 }
