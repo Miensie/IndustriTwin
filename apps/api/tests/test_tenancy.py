@@ -1,9 +1,17 @@
 """Isolation entre organisations : API (IDOR/BOLA) et base de données (RLS)."""
 
+from collections.abc import Awaitable, Callable, MutableMapping
+from typing import Any
+
 import pytest
+from fastapi.testclient import TestClient
+from industria_api.main import app
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
 from support import DbSettings, Register
+
+Message = MutableMapping[str, Any]
 
 
 def test_project_of_another_organization_is_invisible(register: Register) -> None:
@@ -85,3 +93,33 @@ def test_application_role_cannot_bypass_rls(app_engine: Engine) -> None:
             text("SELECT rolbypassrls, rolsuper FROM pg_roles WHERE rolname = current_user")
         ).one()
     assert not bypass and not superuser
+
+
+def test_writes_are_committed_before_the_response_is_sent(
+    register: Register, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sinon un client rapide (création puis lecture) reçoit un 404 : échec e2e de 2026-12-21."""
+    cookies = register("a@a.example").cookies
+    events: list[str] = []
+    commit = Session.commit
+
+    def tracked_commit(self: Session) -> None:
+        events.append("commit")
+        commit(self)
+
+    async def spy(
+        scope: Message,
+        receive: Callable[[], Awaitable[Message]],
+        send: Callable[[Message], Awaitable[None]],
+    ) -> None:
+        async def spy_send(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                events.append("response")
+            await send(message)
+
+        await app(scope, receive, spy_send)
+
+    monkeypatch.setattr(Session, "commit", tracked_commit)
+    client = TestClient(spy, headers={"X-Requested-With": "industria"}, cookies=cookies)
+    assert client.post("/api/projects", json={"name": "P", "sector": "food"}).status_code == 201
+    assert events.index("commit") < events.index("response")
