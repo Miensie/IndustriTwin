@@ -7,9 +7,10 @@ vient. La v1 ne référence que les modèles de la bibliothèque ; les physiques
 """
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 import pint
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -52,6 +53,16 @@ class Quantity(_Strict):
             raise ValueError(f"une valeur de source « {self.source} » doit citer sa référence")
         return self
 
+    def for_expression(self) -> tuple[float, str]:
+        """(valeur, unité) utilisables dans une expression : une température en °C ou °F est
+        une température absolue, convertie en K (les formules ne connaissent que K)."""
+        q = UNITS.Quantity(self.value, self.unit)
+        try:
+            _ = q * q
+        except pint.errors.OffsetUnitCalculusError:
+            return float(q.to("K").magnitude), "K"
+        return self.value, self.unit
+
 
 class Assumption(_Strict):
     text: str = Field(min_length=1, max_length=1000)
@@ -70,6 +81,95 @@ class LibraryModelRef(_Strict):
     model_version: str = Field(min_length=1, max_length=20)
 
 
+class TemperatureDependent(_Strict):
+    """Propriété fonction de la température T (en K), ex. ``k0 * (1 + b * (T - T_ref))``.
+
+    Les nombres d'une expression sont sans dimension : un coefficient dimensionné (b en 1/K)
+    est un paramètre nommé, avec son unité et sa source.
+    """
+
+    expression: str = Field(min_length=1, max_length=500)
+    unit: str = Field(min_length=1, max_length=64)
+    parameters: dict[str, Quantity] = Field(default={}, max_length=20)
+    source: Source  # source de la loi elle-même
+    reference: str = Field(default="", max_length=500)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        from sim_core.expressions import ExpressionError, parse_expression
+
+        if "T" in self.parameters:
+            raise ValueError("« T » est réservé à la température")
+        variables = {"T": "K"} | {n: p.for_expression()[1] for n, p in self.parameters.items()}
+        try:
+            parse_expression(self.expression, self.unit, variables)
+        except ExpressionError as e:
+            raise ValueError(str(e)) from e
+        if self.source in _NEEDS_REFERENCE and not self.reference.strip():
+            raise ValueError(f"une valeur de source « {self.source} » doit citer sa référence")
+        return self
+
+
+Property = Quantity | TemperatureDependent
+
+
+class Boundary(_Strict):
+    """Condition à une frontière. ``flux`` est compté positif quand la chaleur entre."""
+
+    kind: Literal["temperature", "flux", "convection", "symmetry"]
+    temperature: Quantity | None = None  # « temperature »
+    flux: Quantity | None = None  # « flux », W/m²
+    h: Quantity | None = None  # « convection », W/(m²·K)
+    ambient: Quantity | None = None  # « convection », température du milieu
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        needed = {
+            "temperature": ("temperature",),
+            "flux": ("flux",),
+            "convection": ("h", "ambient"),
+            "symmetry": (),
+        }[self.kind]
+        given = {n for n in ("temperature", "flux", "h", "ambient") if getattr(self, n) is not None}
+        if given != set(needed):
+            raise ValueError(
+                f"une condition « {self.kind} » attend exactement : {needed or 'rien'}"
+            )
+        return self
+
+
+class Threshold(_Strict):
+    """Événement « temps pour que T(position) franchisse ``temperature`` »."""
+
+    position: Quantity
+    temperature: Quantity
+
+
+class Heat1D(_Strict):
+    """Conduction transitoire 1D : rho cp dT/dt = (1/r^m) d/dr (r^m k dT/dr), m = 0, 1, 2."""
+
+    kind: Literal["heat1d"] = "heat1d"
+    geometry: Literal["slab", "cylinder", "sphere"]
+    size: Quantity  # épaisseur (plaque) ou rayon
+    conductivity: Property
+    density: Property
+    heat_capacity: Property
+    initial_temperature: Quantity
+    inner: Boundary  # x = 0 (plaque) ou centre (symétrie imposée pour cylindre et sphère)
+    outer: Boundary  # x = L ou r = R
+    cells: int = Field(default=50, ge=4, le=5000)
+    probes: tuple[Quantity, ...] = ()  # positions suivies dans le temps ; défaut : 0 et L
+    threshold: Threshold | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.geometry != "slab" and self.inner.kind != "symmetry":
+            raise ValueError(
+                "au centre d'un cylindre ou d'une sphère, la condition est la symétrie"
+            )
+        return self
+
+
 class Study(_Strict):
     horizon: Quantity | None = None  # None : horizon par défaut du modèle (dynamique)
     method: Method | None = None
@@ -82,7 +182,7 @@ class ModelSpec(_Strict):
     schema_version: Literal[1] = 1
     problem: Problem = Problem()
     assumptions: tuple[Assumption, ...] = ()
-    model: LibraryModelRef
+    model: Annotated[LibraryModelRef | Heat1D, Field(discriminator="kind")]
     parameters: dict[str, Quantity] = {}
     initial_state: dict[str, Quantity] = {}
     study: Study = Study()
@@ -102,12 +202,30 @@ class Assessment:
     reasons: tuple[str, ...]
 
 
+def _sourced(obj: object, path: str) -> list[tuple[str, Quantity | TemperatureDependent]]:
+    """Toutes les valeurs sourcées d'un objet de la spécification, avec leur chemin."""
+    if isinstance(obj, Quantity | TemperatureDependent):
+        return [(path, obj)]
+    items: Iterable[tuple[str, object]]
+    if isinstance(obj, BaseModel):
+        items = ((n, getattr(obj, n)) for n in type(obj).model_fields)
+    elif isinstance(obj, dict):
+        items = obj.items()
+    elif isinstance(obj, tuple):
+        items = ((str(i), v) for i, v in enumerate(obj))
+    else:
+        return []
+    return [x for n, v in items for x in _sourced(v, f"{path}.{n}" if path else n)]
+
+
 def assess(spec: ModelSpec) -> Assessment:
     """Statut calculé à partir de la spécification : jamais déclaré à la main."""
-    values = {**spec.parameters, **spec.initial_state}
-    reasons = [
-        f"{n} : valeur illustrative" for n, q in values.items() if q.source is Source.ILLUSTRATIVE
+    values = [
+        *_sourced(spec.parameters, ""),
+        *_sourced(spec.initial_state, ""),
+        *_sourced(spec.model, "model"),
     ]
+    reasons = [f"{n} : valeur illustrative" for n, q in values if q.source is Source.ILLUSTRATIVE]
     reasons += [
         f"hypothèse non validée : {a.text}" for a in spec.assumptions if a.status == "proposed"
     ]
@@ -157,6 +275,10 @@ def simulate_spec(spec: ModelSpec) -> RunResult:
     Lève ``ParameterError`` avec tous les problèmes trouvés : modèle ou version inconnus,
     grandeur inconnue, unité incompatible, puis les contrôles habituels de ``validate``.
     """
+    if isinstance(spec.model, Heat1D):
+        from sim_core.heat1d import simulate_heat1d  # import local : évite un import circulaire
+
+        return simulate_heat1d(spec)
     model = LIBRARY.get(spec.model.model_id)
     if model is None:
         raise ParameterError([f"modèle inconnu : « {spec.model.model_id} »"])
