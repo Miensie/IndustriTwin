@@ -1,8 +1,8 @@
-# INDUSTRIA TWIN
+# Matprocess | simulation des matériaux et des procédés assistée par IA
 
-Plateforme SaaS de jumeaux numériques industriels. MODEL. SIMULATE. PREDICT. OPTIMIZE.
+Anciennement INDUSTRIA TWIN (jumeaux numériques industriels), réorienté le 2026-12-21 : voir [ADR 0003](docs/adr/0003-pivot-matprocess.md).
 
-Dossier de conception : [docs/00-synthese.md](docs/00-synthese.md).
+Dossier de conception : [docs/v2-simulation/00-synthese.md](docs/v2-simulation/00-synthese.md). L'ancien dossier ([docs/00-synthese.md](docs/00-synthese.md)) reste comme historique.
 
 ## Structure
 

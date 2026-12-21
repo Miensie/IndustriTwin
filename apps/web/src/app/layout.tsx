@@ -11,9 +11,8 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "INDUSTRIA TWIN",
-  description:
-    "Jumeaux numériques industriels : modéliser, simuler, prédire, optimiser.",
+  title: "Matprocess",
+  description: "Simulation des matériaux et des procédés assistée par IA.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

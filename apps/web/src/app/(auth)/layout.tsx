@@ -6,7 +6,7 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
     <>
       <header className="border-b border-border-subtle bg-surface px-4 py-3">
         <Link href="/" className="font-semibold tracking-wide">
-          INDUSTRIA TWIN
+          Matprocess
         </Link>
       </header>
       <main id="contenu" className="mx-auto w-full max-w-md flex-1 px-4 py-10">

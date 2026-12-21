@@ -1,12 +1,13 @@
 [project]
 name = "sim-core"
 version = "0.1.0"
-description = "Noyau scientifique d'INDUSTRIA TWIN : modèles, solveurs, unités, validation. Aucune dépendance web, base de données ou IA."
+description = "Noyau scientifique de Matprocess : modèles, spécifications, solveurs, unités, validation. Aucune dépendance web, base de données ou IA."
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "numpy>=2.3",
     "scipy>=1.16",
     "pint>=0.24",
+    "pydantic>=2.11",  # validation de la ModelSpec (pas une dépendance web)
 ]
 
 [build-system]

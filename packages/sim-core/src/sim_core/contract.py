@@ -129,5 +129,8 @@ class RunResult:
     stats: SolverStats
     warnings: tuple[DomainWarning, ...] = field(default=())
     fingerprint: str = ""
-    position_m: FloatArray | None = None  # axe des profils d'un modèle stationnaire
+    position_m: FloatArray | None = None  # axe des profils (stationnaire) ou du champ 1D
     outputs: Mapping[str, float] = field(default_factory=dict)
+    field_tx: FloatArray | None = (
+        None  # champ T(t, x) d'un modèle 1D : (len(time_s), len(position_m))
+    )

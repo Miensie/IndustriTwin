@@ -10,6 +10,8 @@ const PASSWORD = "parcours-e2e-phrase-longue";
 
 /** 0 violation « serious » ou « critical » (critère d'acceptation, docs/03). */
 async function expectAccessible(page: Page, where: string) {
+  // Next 16 diffuse <title> après la navigation : sans cette attente, axe peut passer avant.
+  await expect(page).toHaveTitle(/\S/);
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
@@ -51,7 +53,7 @@ async function waitForRun(page: Page) {
   });
 }
 
-test("parcours complet : compte, jumeau, deux scénarios, comparaison, exports", async ({
+test("parcours complet : compte, étude, deux scénarios, comparaison, exports", async ({
   page,
 }, info) => {
   const email = `e2e-${info.project.name}-${Date.now()}@example.com`;
@@ -89,8 +91,8 @@ test("parcours complet : compte, jumeau, deux scénarios, comparaison, exports",
   ).toBeVisible();
   await expectAccessible(page, "projet");
 
-  await page.getByLabel("Nom du jumeau").fill("Cuve T-101");
-  await page.getByRole("button", { name: "Créer le jumeau" }).click();
+  await page.getByLabel("Nom de l'étude").fill("Cuve T-101");
+  await page.getByRole("button", { name: "Créer l'étude" }).click();
   await expect(
     page.getByRole("heading", { name: "Cuve T-101", level: 1 }),
   ).toBeVisible();
@@ -142,11 +144,16 @@ test("parcours complet : compte, jumeau, deux scénarios, comparaison, exports",
     .getByRole("link", { name: "Projets" })
     .click();
   await page.getByRole("link", { name: "Pasteurisation E2E" }).click();
-  await page.getByLabel("Nom du jumeau").fill("Échangeur E-201");
+  await page.getByLabel("Nom de l'étude").fill("Échangeur E-201");
   await page
     .getByLabel("Modèle de la bibliothèque")
     .selectOption({ label: "Échangeur thermique contre-courant (ε-NTU)" });
-  await page.getByRole("button", { name: "Créer le jumeau" }).click();
+  // Échec intermittent en CI ici (2026-12-21) : vérifie que le formulaire n'a pas été vidé.
+  await expect(page.getByLabel("Nom de l'étude")).toHaveValue(
+    "Échangeur E-201",
+  );
+  await page.getByRole("button", { name: "Créer l'étude" }).click();
+  await expect(page).toHaveURL(/\/etudes\//);
   await expect(
     page.getByRole("heading", { name: "Échangeur E-201", level: 1 }),
   ).toBeVisible();

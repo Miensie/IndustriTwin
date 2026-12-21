@@ -98,7 +98,7 @@ def get_model(model_id: str, version: str | None = None) -> Model:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Modèle introuvable dans la bibliothèque.")
     if version is not None and model.version != version:
         # shortcut: une seule version par modèle dans sim-core ; conserver les anciennes versions
-        # dans la bibliothèque dès qu'un modèle évolue, pour que les jumeaux restent exécutables.
+        # dans la bibliothèque dès qu'un modèle évolue, pour que les études restent exécutables.
         raise HTTPException(
             status.HTTP_409_CONFLICT, f"La version {version} du modèle n'est plus disponible."
         )

@@ -1,4 +1,4 @@
-"""Jumeaux, scénarios, runs : du formulaire jusqu'au résultat du worker."""
+"""Études, scénarios, runs : du formulaire jusqu'au résultat du worker."""
 
 import re
 import zlib
@@ -12,23 +12,24 @@ from sim_core.models import LIBRARY
 from sim_core.solver import SolverSettings, simulate
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import DBAPIError
-from support import DbSettings, FakeMailer, Register
+from support import DbSettings, FakeMailer, Register, crash_without_result
 
 
 def project(client: TestClient) -> str:
     return str(client.post("/api/projects", json={"name": "P", "sector": "food"}).json()["id"])
 
 
-def twin(client: TestClient, model_id: str = "heated-tank") -> dict[str, Any]:
+def study(client: TestClient, model_id: str = "heated-tank") -> dict[str, Any]:
     r = client.post(
-        f"/api/projects/{project(client)}/twins", json={"name": "Cuve T-101", "model_id": model_id}
+        f"/api/projects/{project(client)}/studies",
+        json={"name": "Cuve T-101", "model_id": model_id},
     )
     assert r.status_code == 201, r.text
     return dict(r.json())
 
 
 def scenario(client: TestClient, version_id: str, **body: Any) -> dict[str, Any]:
-    r = client.post(f"/api/twin-versions/{version_id}/scenarios", json={"name": "S", **body})
+    r = client.post(f"/api/study-versions/{version_id}/scenarios", json={"name": "S", **body})
     assert r.status_code == 201, r.text
     return dict(r.json())
 
@@ -54,7 +55,7 @@ def test_library_exposes_documented_models(register: Register) -> None:
 
 def test_run_result_is_identical_to_a_direct_sim_core_call(register: Register) -> None:
     client = register("eng@a.example")
-    t = twin(client)
+    t = study(client)
     s = scenario(
         client,
         t["latest_version"]["id"],
@@ -75,12 +76,12 @@ def test_run_result_is_identical_to_a_direct_sim_core_call(register: Register) -
     assert run["result"]["units"] == {"T": "K"}
     assert run["solver_report"]["steps"] > 0 and run["cpu_seconds"] >= 0
     assert run["model"]["equations"]  # la fiche du modèle accompagne le résultat
-    assert run["twin_name"] == "Cuve T-101" and run["scenario_name"] == "S"
+    assert run["study_name"] == "Cuve T-101" and run["scenario_name"] == "S"
 
 
 def test_domain_warnings_reach_the_result(register: Register) -> None:
     client = register("eng@a.example")
-    t = twin(client, "cstr-first-order")
+    t = study(client, "cstr-first-order")
     run = run_to_completion(
         client, scenario(client, t["latest_version"]["id"], overrides={"T": 700.0})["id"]
     )
@@ -90,14 +91,14 @@ def test_domain_warnings_reach_the_result(register: Register) -> None:
 
 def test_invalid_inputs_are_rejected_with_every_problem(register: Register) -> None:
     client = register("eng@a.example")
-    t = twin(client)
+    t = study(client)
     r = client.post(
-        f"/api/twins/{t['id']}/versions", json={"parameters": {"m": -1.0, "inconnu": 2.0}}
+        f"/api/studies/{t['id']}/versions", json={"parameters": {"m": -1.0, "inconnu": 2.0}}
     )
     assert r.status_code == 422
     assert len(r.json()["detail"]["problems"]) == 2
     r = client.post(
-        f"/api/twin-versions/{t['latest_version']['id']}/scenarios",
+        f"/api/study-versions/{t['latest_version']['id']}/scenarios",
         json={"name": "S", "overrides": {"cp": 0.0}},
     )
     assert r.status_code == 422
@@ -105,13 +106,13 @@ def test_invalid_inputs_are_rejected_with_every_problem(register: Register) -> N
 
 def test_versions_are_numbered_and_immutable(register: Register) -> None:
     client = register("eng@a.example")
-    t = twin(client)
+    t = study(client)
     v2 = client.post(
-        f"/api/twins/{t['id']}/versions",
+        f"/api/studies/{t['id']}/versions",
         json={"parameters": {"UA": 800.0}, "comment": "Isolation dégradée"},
     ).json()
     assert v2["number"] == 2 and v2["parameters"]["UA"] == 800.0
-    detail = client.get(f"/api/twins/{t['id']}").json()
+    detail = client.get(f"/api/studies/{t['id']}").json()
     assert [v["number"] for v in detail["versions"]] == [2, 1]
     engine = create_engine(DbSettings().test_database_url)  # type: ignore[call-arg]
     with engine.connect() as conn:
@@ -120,12 +121,12 @@ def test_versions_are_numbered_and_immutable(register: Register) -> None:
             {"o": client.get("/api/me").json()["active_organization_id"]},
         )
         with pytest.raises(DBAPIError, match="permission denied"):
-            conn.execute(text("UPDATE twin_versions SET comment = 'modifié'"))
+            conn.execute(text("UPDATE study_versions SET comment = 'modifié'"))
 
 
 def test_csv_export_has_units_and_all_points(register: Register) -> None:
     client = register("eng@a.example")
-    t = twin(client)
+    t = study(client)
     s = scenario(client, t["latest_version"]["id"], settings={"n_points": 11})
     pending = client.post(f"/api/scenarios/{s['id']}/runs").json()
     assert client.get(f"/api/runs/{pending['id']}/export.csv").status_code == 409
@@ -141,7 +142,7 @@ def test_csv_export_has_units_and_all_points(register: Register) -> None:
 
 def test_runs_are_limited_per_organization(register: Register) -> None:
     client = register("eng@a.example")
-    t = twin(client)
+    t = study(client)
     s = scenario(client, t["latest_version"]["id"])
     for _ in range(3):
         assert client.post(f"/api/scenarios/{s['id']}/runs").status_code == 202
@@ -150,7 +151,7 @@ def test_runs_are_limited_per_organization(register: Register) -> None:
 
 def test_timeout_stops_the_computation(register: Register, monkeypatch: pytest.MonkeyPatch) -> None:
     client = register("eng@a.example")
-    t = twin(client)
+    t = study(client)
     s = scenario(client, t["latest_version"]["id"])
     monkeypatch.setattr(get_settings(), "run_timeout_s", 0.01)
     run = run_to_completion(client, s["id"])
@@ -158,9 +159,20 @@ def test_timeout_stops_the_computation(register: Register, monkeypatch: pytest.M
     assert run["result"] is None
 
 
+def test_crashed_computation_fails_at_once(
+    register: Register, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = register("eng@a.example")
+    t = study(client)
+    s = scenario(client, t["latest_version"]["id"])
+    monkeypatch.setattr(worker, "_compute", crash_without_result)
+    run = run_to_completion(client, s["id"])
+    assert run["status"] == "failed" and "sans rendre de résultat" in run["error"]
+
+
 def test_stale_running_runs_are_failed_not_lost(register: Register, admin_engine: Engine) -> None:
     client = register("eng@a.example")
-    t = twin(client)
+    t = study(client)
     s = scenario(client, t["latest_version"]["id"])
     run_id = client.post(f"/api/scenarios/{s['id']}/runs").json()["id"]
     with admin_engine.begin() as conn:
@@ -178,7 +190,7 @@ def test_stale_running_runs_are_failed_not_lost(register: Register, admin_engine
 
 def test_roles_for_simulation(register: Register, mailer: FakeMailer) -> None:
     owner = register("owner@a.example")
-    t = twin(owner)
+    t = study(owner)
     s = scenario(owner, t["latest_version"]["id"])
     for email, role, can_run in (
         ("an@x.example", "analyst", True),
@@ -189,19 +201,19 @@ def test_roles_for_simulation(register: Register, mailer: FakeMailer) -> None:
         member.post("/api/invitations/accept", json={"token": mailer.token_for(email)})
         assert (member.post(f"/api/scenarios/{s['id']}/runs").status_code == 202) is can_run
         r = member.post(
-            f"/api/twin-versions/{t['latest_version']['id']}/scenarios", json={"name": "interdit"}
+            f"/api/study-versions/{t['latest_version']['id']}/scenarios", json={"name": "interdit"}
         )
         assert r.status_code == 403
 
 
-def test_twins_and_runs_of_another_organization_are_invisible(register: Register) -> None:
+def test_studies_and_runs_of_another_organization_are_invisible(register: Register) -> None:
     alice, bob = register("alice@a.example", "A"), register("bob@b.example", "B")
-    t = twin(alice)
+    t = study(alice)
     s = scenario(alice, t["latest_version"]["id"])
     run_id = alice.post(f"/api/scenarios/{s['id']}/runs").json()["id"]
     for url in (
-        f"/api/twins/{t['id']}",
-        f"/api/twins/{t['id']}/scenarios",
+        f"/api/studies/{t['id']}",
+        f"/api/studies/{t['id']}/scenarios",
         f"/api/runs/{run_id}",
         f"/api/runs/{run_id}/export.csv",
         f"/api/scenarios/{s['id']}/runs",
@@ -210,29 +222,29 @@ def test_twins_and_runs_of_another_organization_are_invisible(register: Register
     assert bob.post(f"/api/scenarios/{s['id']}/runs").status_code == 404
     assert (
         bob.post(
-            f"/api/twin-versions/{t['latest_version']['id']}/scenarios", json={"name": "x"}
+            f"/api/study-versions/{t['latest_version']['id']}/scenarios", json={"name": "x"}
         ).status_code
         == 404
     )
 
 
-def test_twin_runs_list_every_scenario(register: Register) -> None:
+def test_study_runs_list_every_scenario(register: Register) -> None:
     client = register("eng@a.example")
-    t = twin(client)
+    t = study(client)
     for name in ("A", "B"):
         s = client.post(
-            f"/api/twin-versions/{t['latest_version']['id']}/scenarios", json={"name": name}
+            f"/api/study-versions/{t['latest_version']['id']}/scenarios", json={"name": name}
         ).json()
         client.post(f"/api/scenarios/{s['id']}/runs")
-    runs = client.get(f"/api/twins/{t['id']}/runs").json()
+    runs = client.get(f"/api/studies/{t['id']}/runs").json()
     assert [r["scenario_name"] for r in runs] == ["B", "A"]
     other = register("bob@b.example", "B")
-    assert other.get(f"/api/twins/{t['id']}/runs").status_code == 404
+    assert other.get(f"/api/studies/{t['id']}/runs").status_code == 404
 
 
 def test_pdf_report_is_tagged_and_escaped(register: Register) -> None:
     client = register("eng@a.example")
-    t = twin(client)
+    t = study(client)
     s = scenario(
         client, t["latest_version"]["id"], name="<script>x</script>", overrides={"T_in": 400.0}
     )  # hors domaine : l'avertissement doit figurer
@@ -267,8 +279,10 @@ def test_pdf_report_is_tagged_and_escaped(register: Register) -> None:
         }
     )
     run.queued_at = __import__("datetime").datetime.now()
-    html = build_html(run, LIBRARY["heated-tank"], twin="T", scenario=s["name"], org="O")
-    assert "<script>" not in html and "&lt;script&gt;" in html
+    html = build_html(
+        run, LIBRARY["heated-tank"], study="T", scenario=s["name"], org="O", confidence="<b>"
+    )
+    assert "<script>" not in html and "&lt;script&gt;" in html and "&lt;b&gt;" in html
     assert "domaine validé" in html and 'alt="Courbe de' in html
     other = register("bob@b.example", "B")
     assert other.get(f"/api/runs/{pending['id']}/report.pdf").status_code == 404
@@ -279,7 +293,7 @@ def test_steady_exchanger_runs_through_the_api(register: Register) -> None:
     card = client.get("/api/library/models/counterflow-exchanger").json()
     assert card["axis"] == "position" and {o["name"] for o in card["outputs"]} >= {"Q", "epsilon"}
     assert {o["name"]: o["unit"] for o in card["outputs"]}["epsilon"] == ""  # sans dimension
-    t = twin(client, "counterflow-exchanger")
+    t = study(client, "counterflow-exchanger")
     assert t["latest_version"]["initial_state"] == {}
     s = scenario(
         client, t["latest_version"]["id"], overrides={"UA": 8000.0}, settings={"n_points": 21}
@@ -299,3 +313,87 @@ def test_steady_exchanger_runs_through_the_api(register: Register) -> None:
     assert csv[0] == "x [m],T_h [K],T_c [K]" and len(csv) == 22
     pdf = client.get(f"/api/runs/{run['id']}/report.pdf")
     assert pdf.status_code == 200
+
+
+def test_default_values_are_illustrative_so_the_run_is_exploratory(register: Register) -> None:
+    client = register("eng@a.example")
+    t = study(client)
+    v = t["latest_version"]
+    assert {e["source"] for e in v["sources"].values()} == {"illustrative"}
+    assert set(v["sources"]) == set(v["parameters"]) | set(v["initial_state"])
+    run = run_to_completion(client, scenario(client, v["id"])["id"])
+    assert run["confidence"]["level"] == "exploratory"
+    assert len(run["confidence"]["reasons"]) == len(v["sources"])
+    spec = run["inputs"]["spec"]
+    assert spec["model"] == {"kind": "library", "model_id": "heated-tank", "model_version": "1.0.0"}
+
+
+def test_only_changed_or_declared_values_change_source(register: Register) -> None:
+    client = register("eng@a.example")
+    t = study(client)
+    v1 = t["latest_version"]
+    name, *others = sorted(v1["parameters"])
+    body = {
+        "parameters": v1["parameters"] | {name: v1["parameters"][name] + 1.0},
+        "initial_state": v1["initial_state"],
+        "sources": {others[0]: {"source": "assumption", "reference": "fiche fournisseur, 2026"}},
+    }
+    r = client.post(f"/api/studies/{t['id']}/versions", json=body)
+    assert r.status_code == 201, r.text
+    sources = r.json()["sources"]
+    assert sources[name]["source"] == "user"
+    assert sources[others[0]] == {"source": "assumption", "reference": "fiche fournisseur, 2026"}
+    assert sources[others[1]]["source"] == "illustrative"
+
+
+def test_fully_sourced_values_leave_the_exploratory_status(register: Register) -> None:
+    client = register("eng@a.example")
+    t = study(client)
+    v1 = t["latest_version"]
+    names = [*v1["parameters"], *v1["initial_state"]]
+    body = {
+        "parameters": v1["parameters"],
+        "initial_state": v1["initial_state"],
+        "sources": {n: {"source": "user"} for n in names},
+    }
+    v2 = client.post(f"/api/studies/{t['id']}/versions", json=body).json()
+    run = run_to_completion(client, scenario(client, v2["id"])["id"])
+    assert run["confidence"] == {
+        "level": "unverified",
+        "label": "Valeurs sourcées, résolution non vérifiée",
+        "reasons": [],
+    }
+
+
+def test_scenario_overrides_are_traced_as_user_values(register: Register) -> None:
+    client = register("eng@a.example")
+    t = study(client)
+    v = t["latest_version"]
+    name = sorted(v["parameters"])[0]
+    s = scenario(client, v["id"], overrides={name: v["parameters"][name]})
+    run = run_to_completion(client, s["id"])
+    assert run["inputs"]["spec"]["parameters"][name]["source"] == "user"
+    assert f"{name} : valeur illustrative" not in run["confidence"]["reasons"]
+
+
+@pytest.mark.parametrize(
+    ("sources", "problem"),
+    [
+        ({"Q_heat": {"source": "assumption"}}, "doit citer sa référence"),
+        ({"inconnue": {"source": "user"}}, "grandeur inconnue"),
+    ],
+)
+def test_invalid_sources_are_refused(
+    register: Register, sources: dict[str, Any], problem: str
+) -> None:
+    client = register("eng@a.example")
+    t = study(client)
+    v1 = t["latest_version"]
+    body = {
+        "parameters": v1["parameters"],
+        "initial_state": v1["initial_state"],
+        "sources": sources,
+    }
+    r = client.post(f"/api/studies/{t['id']}/versions", json=body)
+    assert r.status_code == 422
+    assert any(problem in p for p in r.json()["detail"]["problems"]), r.json()

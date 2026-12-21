@@ -128,6 +128,11 @@ jobs:
             worker.log
             web.log
           retention-days: 7
+      - name: Arrêt de l'API, du worker et du site
+        # Sinon les « uv run » encore actifs tiennent le verrou du cache uv et le nettoyage
+        # de setup-uv échoue après 300 s, même quand les tests ont réussi.
+        if: always()
+        run: pkill -f "uvicorn industria_api|industria_api.worker|next start" || true
 
   secrets:
     runs-on: ubuntu-latest

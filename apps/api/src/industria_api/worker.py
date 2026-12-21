@@ -85,11 +85,19 @@ def _execute(run: SimulationRun) -> None:
     child.start()
     sender.close()
     ready = receiver.poll(settings.run_timeout_s)
-    outcome = receiver.recv() if ready else None
+    crashed = False
+    try:
+        outcome = receiver.recv() if ready else None
+    except EOFError:  # l'enfant est mort sans rien envoyer (plantage natif, processus tué)
+        outcome, crashed = None, True
     if child.is_alive():
         child.kill()
     child.join(5)
     run.finished_at = now()
+    if crashed:
+        run.status = "failed"
+        run.error = "Le processus de calcul s'est arrêté sans rendre de résultat."
+        return
     if outcome is None:
         run.status = "timeout"
         run.error = (

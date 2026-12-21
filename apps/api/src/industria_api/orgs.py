@@ -164,7 +164,7 @@ def invite(body: InvitationIn, ctx: MemberManager) -> InvitationOut:
         Email(
             body.email,
             f"Invitation à rejoindre {org.name}",
-            f"{ctx.user.name} vous invite à rejoindre {org.name} sur INDUSTRIA TWIN : {link}",
+            f"{ctx.user.name} vous invite à rejoindre {org.name} sur Matprocess : {link}",
         )
     )
     audit.record(

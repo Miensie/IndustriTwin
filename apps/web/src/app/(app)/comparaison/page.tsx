@@ -52,7 +52,7 @@ export default function ComparisonPage() {
         <Breadcrumb
           items={[
             { label: "Projets", href: "/projets" },
-            { label: ra.twin_name, href: `/jumeaux/${ra.twin_id}` },
+            { label: ra.study_name, href: `/etudes/${ra.study_id}` },
             { label: "Comparaison" },
           ]}
         />

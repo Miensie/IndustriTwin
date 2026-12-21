@@ -16,7 +16,9 @@ from industria_api.db import get_db, set_tenant
 from industria_api.security import ROLE_PERMISSIONS, Permission, Role, token_hash
 from industria_api.tables import Membership, User, UserSession
 
-DB = Annotated[Session, Depends(get_db)]
+# scope="function" : commit AVANT l'envoi de la réponse. Par défaut (« request »), FastAPI valide
+# après : le client qui enchaîne vite (création puis lecture) ne voit pas encore la ligne (404).
+DB = Annotated[Session, Depends(get_db, scope="function")]
 
 NOT_AUTHENTICATED = HTTPException(status.HTTP_401_UNAUTHORIZED, "Authentification requise.")
 

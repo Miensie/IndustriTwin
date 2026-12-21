@@ -1,4 +1,4 @@
-"""Jumeaux, versions immuables, scénarios et runs (exigences B2, B4, B6, C1 à C4, C7)."""
+"""Études, versions immuables, scénarios et runs (exigences B2, B4, B6, C1 à C4, C7)."""
 
 import csv
 import io
@@ -7,19 +7,21 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from sim_core.contract import Model
-from sim_core.solver import MAX_POINTS, ParameterError, SolverSettings, validate
-from sqlalchemy import func, select
+from sim_core.solver import MAX_POINTS, ParameterError, SolverSettings, ValidatedInputs, validate
+from sim_core.spec import LibraryModelRef, ModelSpec, Quantity, Source, assess
+from sim_core.spec import Study as SpecStudy
+from sqlalchemy import func, select, text
 
 from industria_api import audit, report
 from industria_api.config import get_settings
 from industria_api.deps import OrgContext, now, require
 from industria_api.library import ModelCard, card, get_model
 from industria_api.security import Permission
-from industria_api.tables import Organization, Project, Scenario, SimulationRun, Twin, TwinVersion
+from industria_api.tables import Organization, Project, Scenario, SimulationRun, Study, StudyVersion
 
-router = APIRouter(prefix="/api", tags=["twins"])
+router = APIRouter(prefix="/api", tags=["studies"])
 
 Viewer = Annotated[OrgContext, Depends(require(Permission.VIEW))]
 Editor = Annotated[OrgContext, Depends(require(Permission.EDIT))]
@@ -44,14 +46,22 @@ def _invalid(error: ParameterError) -> HTTPException:
 # --- Schémas ---------------------------------------------------------------------------------
 
 
-class TwinIn(BaseModel):
+class StudyIn(BaseModel):
     name: Name
     model_id: Annotated[str, StringConstraints(max_length=80)]
+
+
+class SourceIn(BaseModel):
+    source: Source
+    reference: Annotated[str, StringConstraints(max_length=500)] = ""
 
 
 class VersionIn(BaseModel):
     parameters: Values = {}
     initial_state: Values = {}
+    # Source déclarée d'une valeur (hypothèse justifiée, fiche matériau…). Sans déclaration :
+    # « user » si la valeur est saisie ou modifiée, sinon la source de la version précédente.
+    sources: Annotated[dict[VarName, SourceIn], Field(max_length=200)] = {}
     comment: Annotated[str, StringConstraints(max_length=500)] = ""
 
 
@@ -77,11 +87,12 @@ class VersionOut(BaseModel):
     model_version: str
     parameters: dict[str, float]
     initial_state: dict[str, float]
+    sources: dict[str, SourceIn]
     comment: str
     created_at: datetime
 
 
-class TwinOut(BaseModel):
+class StudyOut(BaseModel):
     id: uuid.UUID
     project_id: uuid.UUID
     name: str
@@ -90,14 +101,14 @@ class TwinOut(BaseModel):
     latest_version: VersionOut
 
 
-class TwinDetail(TwinOut):
+class StudyDetail(StudyOut):
     versions: list[VersionOut]
     model: ModelCard
 
 
 class ScenarioOut(BaseModel):
     id: uuid.UUID
-    twin_version_id: uuid.UUID
+    study_version_id: uuid.UUID
     name: str
     overrides: dict[str, float]
     initial_state: dict[str, float]
@@ -115,9 +126,15 @@ class RunSummary(BaseModel):
     error: str | None
 
 
+class ConfidenceOut(BaseModel):
+    level: str
+    label: str
+    reasons: list[str]
+
+
 class RunDetail(RunSummary):
-    twin_id: uuid.UUID
-    twin_name: str
+    study_id: uuid.UUID
+    study_name: str
     scenario_name: str
     model_id: str
     model_version: str
@@ -128,6 +145,7 @@ class RunDetail(RunSummary):
     warnings: list[dict[str, str]]
     result: dict[str, Any] | None
     cpu_seconds: float | None
+    confidence: ConfidenceOut
     model: ModelCard
 
 
@@ -147,21 +165,21 @@ def _project(ctx: OrgContext, project_id: uuid.UUID) -> Project:
     return p
 
 
-def _twin(ctx: OrgContext, twin_id: uuid.UUID) -> Twin:
+def _study(ctx: OrgContext, study_id: uuid.UUID) -> Study:
     t = ctx.db.scalar(
-        select(Twin).where(
-            Twin.id == twin_id, Twin.organization_id == ctx.org_id, Twin.deleted_at.is_(None)
+        select(Study).where(
+            Study.id == study_id, Study.organization_id == ctx.org_id, Study.deleted_at.is_(None)
         )
     )
     if t is None:
-        raise _not_found("Jumeau")
+        raise _not_found("Étude")
     return t
 
 
-def _version(ctx: OrgContext, version_id: uuid.UUID) -> TwinVersion:
+def _version(ctx: OrgContext, version_id: uuid.UUID) -> StudyVersion:
     v = ctx.db.scalar(
-        select(TwinVersion).where(
-            TwinVersion.id == version_id, TwinVersion.organization_id == ctx.org_id
+        select(StudyVersion).where(
+            StudyVersion.id == version_id, StudyVersion.organization_id == ctx.org_id
         )
     )
     if v is None:
@@ -189,17 +207,17 @@ def _run(ctx: OrgContext, run_id: uuid.UUID) -> SimulationRun:
     return r
 
 
-def _versions(ctx: OrgContext, twin_id: uuid.UUID) -> list[TwinVersion]:
+def _versions(ctx: OrgContext, study_id: uuid.UUID) -> list[StudyVersion]:
     return list(
         ctx.db.scalars(
-            select(TwinVersion)
-            .where(TwinVersion.twin_id == twin_id)
-            .order_by(TwinVersion.number.desc())
+            select(StudyVersion)
+            .where(StudyVersion.study_id == study_id)
+            .order_by(StudyVersion.number.desc())
         )
     )
 
 
-def _version_out(v: TwinVersion) -> VersionOut:
+def _version_out(v: StudyVersion) -> VersionOut:
     return VersionOut(
         id=v.id,
         number=v.number,
@@ -207,13 +225,14 @@ def _version_out(v: TwinVersion) -> VersionOut:
         model_version=v.model_version,
         parameters=v.parameters,
         initial_state=v.initial_state,
+        sources={n: SourceIn.model_validate(e) for n, e in _sources_of(v).items()},
         comment=v.comment,
         created_at=v.created_at,
     )
 
 
-def _twin_out(t: Twin, latest: TwinVersion) -> TwinOut:
-    return TwinOut(
+def _study_out(t: Study, latest: StudyVersion) -> StudyOut:
+    return StudyOut(
         id=t.id,
         project_id=t.project_id,
         name=t.name,
@@ -226,7 +245,7 @@ def _twin_out(t: Twin, latest: TwinVersion) -> TwinOut:
 def _scenario_out(s: Scenario) -> ScenarioOut:
     return ScenarioOut(
         id=s.id,
-        twin_version_id=s.twin_version_id,
+        study_version_id=s.study_version_id,
         name=s.name,
         overrides=s.overrides,
         initial_state=s.initial_state,
@@ -247,21 +266,77 @@ def _run_summary(r: SimulationRun) -> RunSummary:
     )
 
 
+ILLUSTRATIVE = {"source": Source.ILLUSTRATIVE.value, "reference": ""}
+USER = {"source": Source.USER.value, "reference": ""}
+CONFIDENCE_LABELS = {
+    "exploratory": "Exploratoire : valeurs non confirmées",
+    "unverified": "Valeurs sourcées, résolution non vérifiée",
+}
+
+
+def _sources_of(v: StudyVersion) -> dict[str, dict[str, str]]:
+    """Source de chaque valeur ; une valeur sans source enregistrée est illustrative."""
+    return {n: v.sources.get(n, ILLUSTRATIVE) for n in (*v.parameters, *v.initial_state)}
+
+
+def _value_sources(
+    model: Model, body: VersionIn, inputs: ValidatedInputs, previous: StudyVersion | None
+) -> dict[str, dict[str, str]]:
+    given = body.parameters | body.initial_state
+    old = (previous.parameters | previous.initial_state) if previous else {}
+    old_sources = _sources_of(previous) if previous else {}
+    variables = {v.name: v for v in (*model.parameters, *model.states)}
+    values = inputs.parameters | inputs.initial_state
+    problems = [
+        f"source déclarée pour une grandeur inconnue : « {n} »"
+        for n in body.sources
+        if n not in values
+    ]
+    sources: dict[str, dict[str, str]] = {}
+    for name, value in values.items():
+        if name in body.sources:
+            entry = body.sources[name].model_dump(mode="json")
+        elif name in old and old[name] == value:
+            entry = old_sources[name]
+        elif name in given:
+            entry = USER
+        elif variables[name].illustrative_default:
+            entry = ILLUSTRATIVE
+        else:
+            ref = f"valeur par défaut du modèle {model.id} v{model.version}"
+            entry = {"source": Source.ASSUMPTION.value, "reference": ref}
+        try:
+            Quantity.model_validate({"value": value, "unit": variables[name].unit, **entry})
+        except ValidationError as e:
+            problems.append(f"{name} : {e.errors()[0]['msg'].removeprefix('Value error, ')}")
+        sources[name] = entry
+    if problems:
+        raise ParameterError(problems)
+    return sources
+
+
 def _new_version(
-    ctx: OrgContext, twin: Twin, model: Model, body: VersionIn, number: int
-) -> TwinVersion:
+    ctx: OrgContext,
+    study: Study,
+    model: Model,
+    body: VersionIn,
+    number: int,
+    previous: StudyVersion | None = None,
+) -> StudyVersion:
     try:
         inputs = validate(model, body.parameters, body.initial_state)
+        sources = _value_sources(model, body, inputs, previous)
     except ParameterError as e:
         raise _invalid(e) from e
-    version = TwinVersion(
+    version = StudyVersion(
         organization_id=ctx.org_id,
-        twin_id=twin.id,
+        study_id=study.id,
         number=number,
         model_id=model.id,
         model_version=model.version,
         parameters=inputs.parameters,
         initial_state=inputs.initial_state,
+        sources=sources,
         comment=body.comment,
         created_by=ctx.user.id,
     )
@@ -269,100 +344,101 @@ def _new_version(
     ctx.db.flush()
     audit.record(
         ctx.db,
-        "twin.version_created",
+        "study.version_created",
         org_id=ctx.org_id,
         actor=ctx.user.id,
-        target_type="twin",
-        target_id=twin.id,
+        target_type="study",
+        target_id=study.id,
         number=number,
     )
     return version
 
 
-# --- Jumeaux et versions ---------------------------------------------------------------------
+# --- Études et versions ----------------------------------------------------------------------
 
 
-@router.post("/projects/{project_id}/twins", status_code=status.HTTP_201_CREATED)
-def create_twin(project_id: uuid.UUID, body: TwinIn, ctx: Editor) -> TwinOut:
+@router.post("/projects/{project_id}/studies", status_code=status.HTTP_201_CREATED)
+def create_study(project_id: uuid.UUID, body: StudyIn, ctx: Editor) -> StudyOut:
     _project(ctx, project_id)
     model = get_model(body.model_id)
-    twin = Twin(
+    study = Study(
         organization_id=ctx.org_id,
         project_id=project_id,
         name=body.name,
         model_id=model.id,
         created_by=ctx.user.id,
     )
-    ctx.db.add(twin)
+    ctx.db.add(study)
     ctx.db.flush()
-    version = _new_version(ctx, twin, model, VersionIn(comment="Valeurs par défaut du modèle"), 1)
+    version = _new_version(ctx, study, model, VersionIn(comment="Valeurs par défaut du modèle"), 1)
     audit.record(
         ctx.db,
-        "twin.created",
+        "study.created",
         org_id=ctx.org_id,
         actor=ctx.user.id,
-        target_type="twin",
-        target_id=twin.id,
+        target_type="study",
+        target_id=study.id,
         model=model.id,
     )
-    return _twin_out(twin, version)
+    return _study_out(study, version)
 
 
-@router.get("/projects/{project_id}/twins")
-def list_twins(project_id: uuid.UUID, ctx: Viewer) -> list[TwinOut]:
+@router.get("/projects/{project_id}/studies")
+def list_studies(project_id: uuid.UUID, ctx: Viewer) -> list[StudyOut]:
     _project(ctx, project_id)
-    twins = ctx.db.scalars(
-        select(Twin)
+    studies = ctx.db.scalars(
+        select(Study)
         .where(
-            Twin.project_id == project_id,
-            Twin.organization_id == ctx.org_id,
-            Twin.deleted_at.is_(None),
+            Study.project_id == project_id,
+            Study.organization_id == ctx.org_id,
+            Study.deleted_at.is_(None),
         )
-        .order_by(Twin.created_at.desc())
+        .order_by(Study.created_at.desc())
     ).all()
-    return [_twin_out(t, _versions(ctx, t.id)[0]) for t in twins]
+    return [_study_out(t, _versions(ctx, t.id)[0]) for t in studies]
 
 
-@router.get("/twins/{twin_id}")
-def get_twin(twin_id: uuid.UUID, ctx: Viewer) -> TwinDetail:
-    twin = _twin(ctx, twin_id)
-    versions = _versions(ctx, twin.id)
-    base = _twin_out(twin, versions[0])
-    return TwinDetail(
+@router.get("/studies/{study_id}")
+def get_study(study_id: uuid.UUID, ctx: Viewer) -> StudyDetail:
+    study = _study(ctx, study_id)
+    versions = _versions(ctx, study.id)
+    base = _study_out(study, versions[0])
+    return StudyDetail(
         **base.model_dump(),
         versions=[_version_out(v) for v in versions],
-        model=card(get_model(twin.model_id)),
+        model=card(get_model(study.model_id)),
     )
 
 
-@router.post("/twins/{twin_id}/versions", status_code=status.HTTP_201_CREATED)
-def create_version(twin_id: uuid.UUID, body: VersionIn, ctx: Editor) -> VersionOut:
-    twin = _twin(ctx, twin_id)
-    last = ctx.db.scalar(select(func.max(TwinVersion.number)).where(TwinVersion.twin_id == twin.id))
-    return _version_out(_new_version(ctx, twin, get_model(twin.model_id), body, (last or 0) + 1))
+@router.post("/studies/{study_id}/versions", status_code=status.HTTP_201_CREATED)
+def create_version(study_id: uuid.UUID, body: VersionIn, ctx: Editor) -> VersionOut:
+    study = _study(ctx, study_id)
+    previous = _versions(ctx, study.id)[0]
+    model = get_model(study.model_id)
+    return _version_out(_new_version(ctx, study, model, body, previous.number + 1, previous))
 
 
-@router.delete("/twins/{twin_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_twin(twin_id: uuid.UUID, ctx: Editor) -> None:
-    twin = _twin(ctx, twin_id)
-    twin.deleted_at = now()
+@router.delete("/studies/{study_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_study(study_id: uuid.UUID, ctx: Editor) -> None:
+    study = _study(ctx, study_id)
+    study.deleted_at = now()
     audit.record(
         ctx.db,
-        "twin.deleted",
+        "study.deleted",
         org_id=ctx.org_id,
         actor=ctx.user.id,
-        target_type="twin",
-        target_id=twin.id,
+        target_type="study",
+        target_id=study.id,
     )
 
 
 # --- Scénarios -------------------------------------------------------------------------------
 
 
-@router.post("/twin-versions/{version_id}/scenarios", status_code=status.HTTP_201_CREATED)
+@router.post("/study-versions/{version_id}/scenarios", status_code=status.HTTP_201_CREATED)
 def create_scenario(version_id: uuid.UUID, body: ScenarioIn, ctx: Editor) -> ScenarioOut:
     version = _version(ctx, version_id)
-    _twin(ctx, version.twin_id)  # jumeau non supprimé
+    _study(ctx, version.study_id)  # étude non supprimée
     model = get_model(version.model_id, version.model_version)
     try:
         validate(
@@ -375,7 +451,7 @@ def create_scenario(version_id: uuid.UUID, body: ScenarioIn, ctx: Editor) -> Sce
         raise _invalid(e) from e
     scenario = Scenario(
         organization_id=ctx.org_id,
-        twin_version_id=version.id,
+        study_version_id=version.id,
         name=body.name,
         overrides=body.overrides,
         initial_state=body.initial_state,
@@ -395,13 +471,13 @@ def create_scenario(version_id: uuid.UUID, body: ScenarioIn, ctx: Editor) -> Sce
     return _scenario_out(scenario)
 
 
-@router.get("/twins/{twin_id}/scenarios")
-def list_scenarios(twin_id: uuid.UUID, ctx: Viewer) -> list[ScenarioOut]:
-    twin = _twin(ctx, twin_id)
+@router.get("/studies/{study_id}/scenarios")
+def list_scenarios(study_id: uuid.UUID, ctx: Viewer) -> list[ScenarioOut]:
+    study = _study(ctx, study_id)
     rows = ctx.db.scalars(
         select(Scenario)
-        .join(TwinVersion, TwinVersion.id == Scenario.twin_version_id)
-        .where(TwinVersion.twin_id == twin.id)
+        .join(StudyVersion, StudyVersion.id == Scenario.study_version_id)
+        .where(StudyVersion.study_id == study.id)
         .order_by(Scenario.created_at.desc())
     )
     return [_scenario_out(s) for s in rows]
@@ -410,11 +486,56 @@ def list_scenarios(twin_id: uuid.UUID, ctx: Viewer) -> list[ScenarioOut]:
 # --- Runs ------------------------------------------------------------------------------------
 
 
+def _run_spec(
+    model: Model, version: StudyVersion, scenario: Scenario, inputs: ValidatedInputs
+) -> ModelSpec:
+    src = _sources_of(version)
+    units = {v.name: v.unit for v in (*model.parameters, *model.states)}
+
+    def q(name: str, value: float, overridden: bool) -> Quantity:
+        entry = USER if overridden else src[name]
+        return Quantity.model_validate({"value": value, "unit": units[name], **entry})
+
+    s = scenario.settings
+    horizon = None
+    if model.steady is None:
+        default = {"source": Source.ASSUMPTION.value, "reference": "horizon par défaut du modèle"}
+        entry = USER if s.get("horizon_s") is not None else default
+        horizon = Quantity.model_validate({"value": inputs.horizon_s, "unit": "s", **entry})
+    return ModelSpec(
+        model=LibraryModelRef(model_id=model.id, model_version=model.version),
+        parameters={n: q(n, x, n in scenario.overrides) for n, x in inputs.parameters.items()},
+        initial_state={
+            n: q(n, x, n in scenario.initial_state) for n, x in inputs.initial_state.items()
+        },
+        study=SpecStudy(
+            horizon=horizon,
+            method=None if model.steady else inputs.method,
+            rtol=s["rtol"],
+            atol=s["atol"],
+            n_points=s["n_points"],
+        ),
+    )
+
+
+def _confidence(r: SimulationRun) -> ConfidenceOut:
+    if "spec" not in r.inputs:
+        reasons = ["run antérieur au suivi des sources des valeurs"]
+        return ConfidenceOut(
+            level="exploratory", label=CONFIDENCE_LABELS["exploratory"], reasons=reasons
+        )
+    a = assess(ModelSpec.model_validate(r.inputs["spec"]))
+    return ConfidenceOut(level=a.level, label=CONFIDENCE_LABELS[a.level], reasons=list(a.reasons))
+
+
 @router.post("/scenarios/{scenario_id}/runs", status_code=status.HTTP_202_ACCEPTED)
 def start_run(scenario_id: uuid.UUID, ctx: Runner) -> RunSummary:
     scenario = _scenario(ctx, scenario_id)
-    version = _version(ctx, scenario.twin_version_id)
+    version = _version(ctx, scenario.study_version_id)
     model = get_model(version.model_id, version.model_version)
+    # Sérialise les lancements d'une même organisation : sans ce verrou, deux requêtes
+    # simultanées comptent le même nombre de runs actifs et dépassent ensemble le quota.
+    ctx.db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:org))"), {"org": str(ctx.org_id)})
     active = ctx.db.scalar(
         select(func.count())
         .select_from(SimulationRun)
@@ -450,6 +571,8 @@ def start_run(scenario_id: uuid.UUID, ctx: Runner) -> RunSummary:
             "initial_state": inputs.initial_state,
             "settings": scenario.settings
             | {"horizon_s": inputs.horizon_s, "method": inputs.method},
+            # Spécification complète du run, avec la source de chaque valeur (traçabilité).
+            "spec": _run_spec(model, version, scenario, inputs).model_dump(mode="json"),
         },
     )
     ctx.db.add(run)
@@ -477,34 +600,34 @@ def list_runs(scenario_id: uuid.UUID, ctx: Viewer) -> list[RunSummary]:
     return [_run_summary(r) for r in rows]
 
 
-class TwinRun(RunSummary):
+class StudyRun(RunSummary):
     scenario_name: str
 
 
-@router.get("/twins/{twin_id}/runs")
-def list_twin_runs(twin_id: uuid.UUID, ctx: Viewer) -> list[TwinRun]:
-    """Runs de tous les scénarios du jumeau, les plus récents d'abord (choix d'une comparaison)."""
-    twin = _twin(ctx, twin_id)
+@router.get("/studies/{study_id}/runs")
+def list_study_runs(study_id: uuid.UUID, ctx: Viewer) -> list[StudyRun]:
+    """Runs de tous les scénarios de l'étude, les plus récents d'abord (choix d'une comparaison)."""
+    study = _study(ctx, study_id)
     rows = ctx.db.execute(
         select(SimulationRun, Scenario.name)
         .join(Scenario, Scenario.id == SimulationRun.scenario_id)
-        .join(TwinVersion, TwinVersion.id == Scenario.twin_version_id)
-        .where(TwinVersion.twin_id == twin.id)
+        .join(StudyVersion, StudyVersion.id == Scenario.study_version_id)
+        .where(StudyVersion.study_id == study.id)
         .order_by(SimulationRun.queued_at.desc())
         .limit(100)
     )
-    return [TwinRun(**_run_summary(r).model_dump(), scenario_name=name) for r, name in rows]
+    return [StudyRun(**_run_summary(r).model_dump(), scenario_name=name) for r, name in rows]
 
 
 @router.get("/runs/{run_id}")
 def get_run(run_id: uuid.UUID, ctx: Viewer) -> RunDetail:
     r = _run(ctx, run_id)
     scenario = _scenario(ctx, r.scenario_id)
-    twin = ctx.db.get_one(Twin, _version(ctx, scenario.twin_version_id).twin_id)
+    study = ctx.db.get_one(Study, _version(ctx, scenario.study_version_id).study_id)
     return RunDetail(
         **_run_summary(r).model_dump(),
-        twin_id=twin.id,
-        twin_name=twin.name,
+        study_id=study.id,
+        study_name=study.name,
         scenario_name=scenario.name,
         model_id=r.model_id,
         model_version=r.model_version,
@@ -515,6 +638,7 @@ def get_run(run_id: uuid.UUID, ctx: Viewer) -> RunDetail:
         warnings=r.warnings or [],
         result=r.result,
         cpu_seconds=r.cpu_seconds,
+        confidence=_confidence(r),
         model=card(get_model(r.model_id, r.model_version)),
     )
 
@@ -556,14 +680,15 @@ def export_run_report(run_id: uuid.UUID, ctx: Viewer) -> Response:
     if r.status != "succeeded" or r.result is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Ce run n'a pas de résultat à exporter.")
     scenario = _scenario(ctx, r.scenario_id)
-    twin = ctx.db.get_one(Twin, _version(ctx, scenario.twin_version_id).twin_id)
+    study = ctx.db.get_one(Study, _version(ctx, scenario.study_version_id).study_id)
     org = ctx.db.get_one(Organization, ctx.org_id)
     html = report.build_html(
         r,
         get_model(r.model_id, r.model_version),
-        twin=twin.name,
+        study=study.name,
         scenario=scenario.name,
         org=org.name,
+        confidence=_confidence(r).label,
     )
     audit.record(
         ctx.db,
