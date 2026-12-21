@@ -46,7 +46,7 @@ class Role(StrEnum):
 class Permission(StrEnum):
     MANAGE_ORGANIZATION = "manage_organization"
     MANAGE_MEMBERS = "manage_members"
-    EDIT = "edit"  # projets, jumeaux, scénarios
+    EDIT = "edit"  # projets, études, scénarios
     RUN_SIMULATIONS = "run_simulations"
     VIEW = "view"
     VIEW_AUDIT = "view_audit"

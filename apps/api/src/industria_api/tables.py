@@ -119,8 +119,8 @@ class AuditEvent(Base):
     )
 
 
-class Twin(Base):
-    __tablename__ = "twins"
+class Study(Base):
+    __tablename__ = "studies"
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
     organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id"))
@@ -133,11 +133,11 @@ class Twin(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class TwinVersion(Base):
-    __tablename__ = "twin_versions"
+class StudyVersion(Base):
+    __tablename__ = "study_versions"
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
     organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
-    twin_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("twins.id"))
+    study_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studies.id"))
     number: Mapped[int] = mapped_column()
     model_id: Mapped[str] = mapped_column(String(80))
     model_version: Mapped[str] = mapped_column(String(20))
@@ -154,7 +154,7 @@ class Scenario(Base):
     __tablename__ = "scenarios"
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
     organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
-    twin_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("twin_versions.id"))
+    study_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("study_versions.id"))
     name: Mapped[str] = mapped_column(String(200))
     overrides: Mapped[dict[str, float]] = mapped_column(JSONB)
     initial_state: Mapped[dict[str, float]] = mapped_column(JSONB)

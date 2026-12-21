@@ -20,7 +20,7 @@ import {
   groupByUnit,
   useResource,
 } from "@/lib/client";
-import type { RunDetail, TwinRun } from "@/lib/types";
+import type { RunDetail, StudyRun } from "@/lib/types";
 
 // three.js n'est chargé que sur les pages qui affichent une vue 3D.
 const Exchanger3D = dynamic(() => import("@/components/Exchanger3D"), {
@@ -133,7 +133,7 @@ function RunHeader({ run }: { run: RunDetail }) {
       <Breadcrumb
         items={[
           { label: "Projets", href: "/projets" },
-          { label: run.twin_name, href: `/jumeaux/${run.twin_id}` },
+          { label: run.study_name, href: `/etudes/${run.study_id}` },
           { label: `Scénario « ${run.scenario_name} »` },
         ]}
       />
@@ -271,14 +271,14 @@ function SolverLog({ run }: { run: RunDetail }) {
 }
 
 function CompareWith({ run }: { run: RunDetail }) {
-  const { data } = useResource<TwinRun[]>(`/twins/${run.twin_id}/runs`);
+  const { data } = useResource<StudyRun[]>(`/studies/${run.study_id}/runs`);
   const others =
     data?.filter((r) => r.status === "succeeded" && r.id !== run.id) ?? [];
   return (
     <Panel title="Comparer avec un autre run">
       {others.length === 0 ? (
         <p>
-          Aucun autre run réussi sur ce jumeau. Créez un second scénario dans le
+          Aucun autre run réussi sur cette étude. Créez un second scénario dans le
           studio pour comparer.
         </p>
       ) : (

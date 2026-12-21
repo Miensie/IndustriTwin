@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.14.*"
 
 [manifest]
@@ -1156,6 +1156,7 @@ source = { editable = "packages/sim-core" }
 dependencies = [
     { name = "numpy" },
     { name = "pint" },
+    { name = "pydantic" },
     { name = "scipy" },
 ]
 
@@ -1163,6 +1164,7 @@ dependencies = [
 requires-dist = [
     { name = "numpy", specifier = ">=2.3" },
     { name = "pint", specifier = ">=0.24" },
+    { name = "pydantic", specifier = ">=2.11" },
     { name = "scipy", specifier = ">=1.16" },
 ]
 

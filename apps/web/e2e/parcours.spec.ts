@@ -51,7 +51,7 @@ async function waitForRun(page: Page) {
   });
 }
 
-test("parcours complet : compte, jumeau, deux scénarios, comparaison, exports", async ({
+test("parcours complet : compte, étude, deux scénarios, comparaison, exports", async ({
   page,
 }, info) => {
   const email = `e2e-${info.project.name}-${Date.now()}@example.com`;
@@ -89,8 +89,8 @@ test("parcours complet : compte, jumeau, deux scénarios, comparaison, exports",
   ).toBeVisible();
   await expectAccessible(page, "projet");
 
-  await page.getByLabel("Nom du jumeau").fill("Cuve T-101");
-  await page.getByRole("button", { name: "Créer le jumeau" }).click();
+  await page.getByLabel("Nom de l'étude").fill("Cuve T-101");
+  await page.getByRole("button", { name: "Créer l'étude" }).click();
   await expect(
     page.getByRole("heading", { name: "Cuve T-101", level: 1 }),
   ).toBeVisible();
@@ -142,11 +142,11 @@ test("parcours complet : compte, jumeau, deux scénarios, comparaison, exports",
     .getByRole("link", { name: "Projets" })
     .click();
   await page.getByRole("link", { name: "Pasteurisation E2E" }).click();
-  await page.getByLabel("Nom du jumeau").fill("Échangeur E-201");
+  await page.getByLabel("Nom de l'étude").fill("Échangeur E-201");
   await page
     .getByLabel("Modèle de la bibliothèque")
     .selectOption({ label: "Échangeur thermique contre-courant (ε-NTU)" });
-  await page.getByRole("button", { name: "Créer le jumeau" }).click();
+  await page.getByRole("button", { name: "Créer l'étude" }).click();
   await expect(
     page.getByRole("heading", { name: "Échangeur E-201", level: 1 }),
   ).toBeVisible();

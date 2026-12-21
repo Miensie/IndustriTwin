@@ -67,7 +67,7 @@ export type Version = {
   created_at: string;
 };
 
-export type Twin = {
+export type Study = {
   id: string;
   project_id: string;
   name: string;
@@ -76,7 +76,7 @@ export type Twin = {
   latest_version: Version;
 };
 
-export type TwinDetail = Twin & { versions: Version[]; model: ModelCard };
+export type StudyDetail = Study & { versions: Version[]; model: ModelCard };
 
 export type SolverSettings = {
   horizon_s: number | null;
@@ -88,7 +88,7 @@ export type SolverSettings = {
 
 export type Scenario = {
   id: string;
-  twin_version_id: string;
+  study_version_id: string;
   name: string;
   overrides: Record<string, number>;
   initial_state: Record<string, number>;
@@ -109,11 +109,11 @@ export type RunSummary = {
   error: string | null;
 };
 
-export type TwinRun = RunSummary & { scenario_name: string };
+export type StudyRun = RunSummary & { scenario_name: string };
 
 export type RunDetail = RunSummary & {
-  twin_id: string;
-  twin_name: string;
+  study_id: string;
+  study_name: string;
   scenario_name: string;
   model_id: string;
   model_version: string;

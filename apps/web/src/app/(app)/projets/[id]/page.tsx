@@ -14,7 +14,7 @@ import {
   useSubmit,
 } from "@/components/ui";
 import { SECTORS, api, fmtDate, useResource } from "@/lib/client";
-import type { ModelCard, Project, Twin } from "@/lib/types";
+import type { ModelCard, Project, Study } from "@/lib/types";
 
 export default function ProjectPage() {
   const router = useRouter();
@@ -22,12 +22,12 @@ export default function ProjectPage() {
   const { data: project, error: projectError } = useResource<Project>(
     `/projects/${id}`,
   );
-  const { data: twins } = useResource<Twin[]>(`/projects/${id}/twins`);
+  const { data: studies } = useResource<Study[]>(`/projects/${id}/studies`);
   const { data: models } = useResource<ModelCard[]>("/library/models");
   const [modelId, setModelId] = useState<string>("");
   const { pending, error, run } = useSubmit();
   if (projectError) return <ErrorAlert error={projectError} />;
-  if (!project || !twins || !models) return <Loading />;
+  if (!project || !studies || !models) return <Loading />;
   const chosen = models.find((m) => m.id === (modelId || models[0]?.id));
   return (
     <div className="flex max-w-5xl flex-col gap-6">
@@ -41,18 +41,18 @@ export default function ProjectPage() {
         <h1 className="text-2xl font-semibold">{project.name}</h1>
         <p className="text-text-muted">{SECTORS[project.sector]}</p>
       </div>
-      <Panel title="Jumeaux numériques">
-        {twins.length === 0 ? (
+      <Panel title="Études">
+        {studies.length === 0 ? (
           <p>
-            Ce projet n&apos;a pas encore de jumeau. Créez-en un à partir de la
+            Ce projet n&apos;a pas encore d&apos;étude. Créez-en une à partir de la
             bibliothèque.
           </p>
         ) : (
           <ul className="divide-y divide-border-subtle">
-            {twins.map((t) => (
+            {studies.map((t) => (
               <li key={t.id} className="py-2">
                 <Link
-                  href={`/jumeaux/${t.id}`}
+                  href={`/etudes/${t.id}`}
                   className="font-semibold text-primary underline-offset-2 hover:underline"
                 >
                   {t.name}
@@ -70,25 +70,25 @@ export default function ProjectPage() {
           </ul>
         )}
       </Panel>
-      <Panel title="Nouveau jumeau">
+      <Panel title="Nouvelle étude">
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
             const f = Object.fromEntries(new FormData(e.currentTarget));
             void run(async () => {
-              const t = await api<Twin>(`/projects/${id}/twins`, {
+              const t = await api<Study>(`/projects/${id}/studies`, {
                 method: "POST",
                 body: f,
               });
-              router.push(`/jumeaux/${t.id}`);
+              router.push(`/etudes/${t.id}`);
             });
           }}
         >
           <ErrorAlert error={error} />
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
-              label="Nom du jumeau"
+              label="Nom de l'étude"
               hint="Par exemple le repère de l'équipement : Cuve T-101."
             >
               {(p) => (
@@ -122,7 +122,7 @@ export default function ProjectPage() {
           {chosen && <p className="text-text-muted">{chosen.summary}</p>}
           <div>
             <Button type="submit" disabled={pending}>
-              Créer le jumeau
+              Créer l&apos;étude
             </Button>
           </div>
         </form>

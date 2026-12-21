@@ -27,7 +27,7 @@ import type {
   Project,
   RunSummary,
   Scenario,
-  TwinDetail,
+  StudyDetail,
   Version,
 } from "@/lib/types";
 
@@ -35,14 +35,14 @@ const METHODS = ["RK45", "DOP853", "BDF", "Radau", "LSODA"];
 
 export default function StudioPage() {
   const { id } = useParams<{ id: string }>();
-  const twin = useResource<TwinDetail>(`/twins/${id}`);
-  const scenarios = useResource<Scenario[]>(`/twins/${id}/scenarios`);
+  const study = useResource<StudyDetail>(`/studies/${id}`);
+  const scenarios = useResource<Scenario[]>(`/studies/${id}/scenarios`);
   const { data: project } = useResource<Project>(
-    twin.data ? `/projects/${twin.data.project_id}` : null,
+    study.data ? `/projects/${study.data.project_id}` : null,
   );
-  if (twin.error) return <ErrorAlert error={twin.error} />;
-  if (!twin.data || !scenarios.data) return <Loading />;
-  const t = twin.data;
+  if (study.error) return <ErrorAlert error={study.error} />;
+  if (!study.data || !scenarios.data) return <Loading />;
+  const t = study.data;
   const latest = t.latest_version;
   return (
     <div className="flex flex-col gap-6">
@@ -67,10 +67,10 @@ export default function StudioPage() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="flex flex-col gap-6">
           {/* key : le formulaire repart des valeurs de la nouvelle version après enregistrement. */}
-          <VersionForm key={latest.id} twin={t} onSaved={twin.reload} />
+          <VersionForm key={latest.id} study={t} onSaved={study.reload} />
           <ScenarioForm
             key={`s-${latest.id}`}
-            twin={t}
+            study={t}
             version={latest}
             onCreated={scenarios.reload}
           />
@@ -100,22 +100,22 @@ export default function StudioPage() {
 }
 
 function VersionForm({
-  twin,
+  study,
   onSaved,
 }: {
-  twin: TwinDetail;
+  study: StudyDetail;
   onSaved: () => Promise<void>;
 }) {
-  const v = twin.latest_version;
+  const v = study.latest_version;
   const [params, setParams] = useState<Draft>(toDraft(v.parameters));
   const [state, setState] = useState<Draft>(toDraft(v.initial_state));
   const [comment, setComment] = useState("");
   const { pending, error, run } = useSubmit();
   // Un modèle stationnaire n'a pas de conditions initiales.
-  const timeBased = twin.model.axis === "time";
+  const timeBased = study.model.axis === "time";
   const valid =
-    draftIsValid(twin.model.parameters, params) &&
-    (!timeBased || draftIsValid(twin.model.states, state));
+    draftIsValid(study.model.parameters, params) &&
+    (!timeBased || draftIsValid(study.model.states, state));
   return (
     <Panel title={`Paramètres (version ${v.number})`}>
       <form
@@ -123,7 +123,7 @@ function VersionForm({
         onSubmit={(e) => {
           e.preventDefault();
           void run(async () => {
-            await api<Version>(`/twins/${twin.id}/versions`, {
+            await api<Version>(`/studies/${study.id}/versions`, {
               method: "POST",
               body: {
                 parameters: parseDraft(params),
@@ -137,7 +137,7 @@ function VersionForm({
       >
         <ErrorAlert error={error} />
         <QuantityFields
-          variables={twin.model.parameters}
+          variables={study.model.parameters}
           draft={params}
           onChange={setParams}
         />
@@ -145,7 +145,7 @@ function VersionForm({
           <fieldset className="flex flex-col gap-3">
             <legend className="mb-2 font-semibold">Conditions initiales</legend>
             <QuantityFields
-              variables={twin.model.states}
+              variables={study.model.states}
               draft={state}
               onChange={setState}
             />
@@ -176,11 +176,11 @@ function VersionForm({
 }
 
 function ScenarioForm({
-  twin,
+  study,
   version,
   onCreated,
 }: {
-  twin: TwinDetail;
+  study: StudyDetail;
   version: Version;
   onCreated: () => Promise<void>;
 }) {
@@ -188,14 +188,14 @@ function ScenarioForm({
   const [params, setParams] = useState<Draft>(toDraft(version.parameters));
   const [name, setName] = useState("Référence");
   const [horizonH, setHorizonH] = useState(
-    String(twin.model.default_horizon_s / 3600),
+    String(study.model.default_horizon_s / 3600),
   );
-  const [method, setMethod] = useState(twin.model.default_method);
+  const [method, setMethod] = useState(study.model.default_method);
   const { pending, error, run } = useSubmit();
   // Horizon et méthode d'intégration n'ont de sens que pour un modèle dynamique.
-  const timeBased = twin.model.axis === "time";
+  const timeBased = study.model.axis === "time";
   const valid =
-    draftIsValid(twin.model.parameters, params) &&
+    draftIsValid(study.model.parameters, params) &&
     (!timeBased || Number(horizonH.replace(",", ".")) > 0);
   return (
     <Panel title={`Nouveau scénario sur la version ${version.number}`}>
@@ -212,7 +212,7 @@ function ScenarioForm({
           );
           void run(async () => {
             const s = await api<Scenario>(
-              `/twin-versions/${version.id}/scenarios`,
+              `/study-versions/${version.id}/scenarios`,
               {
                 method: "POST",
                 body: {
@@ -265,7 +265,7 @@ function ScenarioForm({
               </Field>
               <Field
                 label="Méthode d'intégration"
-                hint={`Par défaut pour ce modèle : ${twin.model.default_method}.`}
+                hint={`Par défaut pour ce modèle : ${study.model.default_method}.`}
               >
                 {(p) => (
                   <select
@@ -289,7 +289,7 @@ function ScenarioForm({
           </summary>
           <div className="mt-4">
             <QuantityFields
-              variables={twin.model.parameters}
+              variables={study.model.parameters}
               draft={params}
               onChange={setParams}
             />
@@ -316,7 +316,7 @@ function ScenarioItem({
   const runs = useResource<RunSummary[]>(`/scenarios/${scenario.id}/runs`);
   const { pending, error, run } = useSubmit();
   const number = versions.find(
-    (v) => v.id === scenario.twin_version_id,
+    (v) => v.id === scenario.study_version_id,
   )?.number;
   const changes = Object.entries(scenario.overrides);
   return (

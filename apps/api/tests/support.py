@@ -1,5 +1,6 @@
 """Aides partagées par les tests de l'API (importables, contrairement à conftest)."""
 
+import os
 import re
 from collections.abc import Callable
 
@@ -38,3 +39,8 @@ PASSWORD = "correct horse battery"
 
 
 Register = Callable[..., TestClient]
+
+
+def crash_without_result(*_args: object) -> None:
+    """Cible du processus de calcul qui meurt sans rien envoyer (importable par « spawn »)."""
+    os._exit(1)

@@ -97,7 +97,7 @@ def _var(v: Variable) -> str:
     return f"{escape(v.description)} ({escape(v.name)})"
 
 
-def build_html(run: SimulationRun, model: Model, *, twin: str, scenario: str, org: str) -> str:
+def build_html(run: SimulationRun, model: Model, *, study: str, scenario: str, org: str) -> str:
     result: dict[str, Any] = run.result or {}
     solver: dict[str, Any] = run.solver_report or {}
     inputs = run.inputs
@@ -112,7 +112,7 @@ def build_html(run: SimulationRun, model: Model, *, twin: str, scenario: str, or
 
     meta = [
         ["Organisation", escape(org)],
-        ["Jumeau", escape(twin)],
+        ["Étude", escape(study)],
         ["Scénario", escape(scenario)],
         ["Modèle", f"{escape(model.title)} ({escape(model.id)}, version {escape(model.version)})"],
         ["Run lancé le", f"{run.queued_at:%d/%m/%Y %H:%M} UTC"],
@@ -177,7 +177,7 @@ def build_html(run: SimulationRun, model: Model, *, twin: str, scenario: str, or
     return f"""<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8">
 <title>Rapport de simulation : {escape(scenario)}</title>
-<meta name="author" content="INDUSTRIA TWIN">
+<meta name="author" content="Matprocess">
 <style>
   @page {{ size: A4; margin: 18mm 16mm;
     @bottom-right {{ content: counter(page) " / " counter(pages); font-size: 8pt; }} }}

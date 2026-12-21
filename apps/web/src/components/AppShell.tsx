@@ -22,7 +22,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <>
       <header className="sticky top-0 z-10 flex h-14 items-center justify-between gap-4 border-b border-border-subtle bg-surface px-4">
         <Link href="/projets" className="font-semibold tracking-wide">
-          INDUSTRIA TWIN
+          Matprocess
         </Link>
         <div className="flex items-center gap-3 text-sm">
           {org && (
