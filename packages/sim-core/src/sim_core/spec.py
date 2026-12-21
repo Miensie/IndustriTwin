@@ -7,6 +7,7 @@ vient. La v1 ne référence que les modèles de la bibliothèque ; les physiques
 """
 
 import math
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -276,6 +277,91 @@ class Diffusion1D(_Strict):
         return self
 
 
+_SPECIES = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
+_TERM = re.compile(r"^\s*(\d+(?:\.\d+)?)?\s*([A-Za-z][A-Za-z0-9_]*)\s*$")
+
+
+def stoichiometry(equation: str) -> dict[str, float]:
+    """« A + 2 B -> C » → {A: -1, B: -2, C: +1}. Un côté vide est permis (« -> alpha »)."""
+    if equation.count("->") != 1:
+        raise ValueError(f"équation sans « -> » unique : « {equation} »")
+    nu: dict[str, float] = {}
+    for side, sign in zip(equation.split("->"), (-1.0, 1.0), strict=True):
+        if not side.strip():
+            continue
+        for term in side.split("+"):
+            match = _TERM.match(term)
+            if match is None:
+                raise ValueError(f"terme illisible : « {term.strip()} » dans « {equation} »")
+            coef, name = match.groups()
+            nu[name] = nu.get(name, 0.0) + sign * float(coef or 1.0)
+    return {n: v for n, v in nu.items() if v != 0.0}
+
+
+class Reaction(_Strict):
+    """Une réaction : équation stœchiométrique et loi de vitesse r (unité de C par seconde).
+
+    La loi utilise les noms des espèces (dans l'unité du modèle) et T. Chaque espèce varie de
+    nu · r, nu étant son coefficient (négatif pour un réactif).
+    """
+
+    equation: str = Field(min_length=3, max_length=200)
+    rate: Law
+
+
+class SpeciesThreshold(_Strict):
+    """Temps pour que ``species`` franchisse ``value`` (ex. conversion de 90 %)."""
+
+    species: str
+    value: Quantity
+
+
+class Kinetics(_Strict):
+    """Réseau de réactions en milieu homogène : dCᵢ/dt = Σⱼ νᵢⱼ rⱼ(C, T) (cours §4).
+
+    ``temperature`` est constante, ou programmée dans le temps par une loi en t (s), ex. une
+    rampe de DSC ``T0 + beta * t``.
+    """
+
+    kind: Literal["kinetics"] = "kinetics"
+    unit: str = Field(min_length=1, max_length=64)  # unité commune des concentrations
+    species: dict[str, Quantity] = Field(min_length=1, max_length=50)  # concentrations initiales
+    reactions: tuple[Reaction, ...] = Field(min_length=1, max_length=100)
+    temperature: Quantity | Law
+    threshold: SpeciesThreshold | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        from sim_core.expressions import ExpressionError
+
+        try:
+            UNITS.Unit(self.unit)
+        except (pint.errors.UndefinedUnitError, ValueError, AssertionError) as e:
+            raise ValueError(f"unité de concentration inconnue : « {self.unit} »") from e
+        bad = [n for n in self.species if not _SPECIES.match(n) or n in {"T", "t"}]
+        if bad:
+            raise ValueError(f"nom d'espèce invalide ou réservé (T, t) : {', '.join(bad)}")
+        if isinstance(self.temperature, Law):
+            try:
+                self.temperature.compile({"t": "s"})
+            except (ExpressionError, ValueError) as e:
+                raise ValueError(f"temperature : {e}") from e
+        state = dict.fromkeys(self.species, self.unit) | {"T": "K"}
+        for i, r in enumerate(self.reactions):
+            unknown = set(stoichiometry(r.equation)) - set(self.species)
+            if unknown:
+                raise ValueError(
+                    f"réaction {i} : espèce non déclarée : {', '.join(sorted(unknown))}"
+                )
+            try:
+                r.rate.compile(state)
+            except (ExpressionError, ValueError) as e:
+                raise ValueError(f"réaction {i} : {e}") from e
+        if self.threshold is not None and self.threshold.species not in self.species:
+            raise ValueError(f"seuil sur une espèce non déclarée : « {self.threshold.species} »")
+        return self
+
+
 class Study(_Strict):
     horizon: Quantity | None = None  # None : horizon par défaut du modèle (dynamique)
     method: Method | None = None
@@ -288,7 +374,7 @@ class ModelSpec(_Strict):
     schema_version: Literal[1] = 1
     problem: Problem = Problem()
     assumptions: tuple[Assumption, ...] = ()
-    model: Annotated[LibraryModelRef | Heat1D | Diffusion1D, Field(discriminator="kind")]
+    model: Annotated[LibraryModelRef | Heat1D | Diffusion1D | Kinetics, Field(discriminator="kind")]
     parameters: dict[str, Quantity] = {}
     initial_state: dict[str, Quantity] = {}
     study: Study = Study()
@@ -385,6 +471,10 @@ def simulate_spec(spec: ModelSpec) -> RunResult:
         from sim_core.transport1d import simulate_1d  # import local : évite un import circulaire
 
         return simulate_1d(spec)
+    if isinstance(spec.model, Kinetics):
+        from sim_core.kinetics import simulate_kinetics
+
+        return simulate_kinetics(spec)
     model = LIBRARY.get(spec.model.model_id)
     if model is None:
         raise ParameterError([f"modèle inconnu : « {spec.model.model_id} »"])
@@ -409,3 +499,23 @@ def simulate_spec(spec: ModelSpec) -> RunResult:
         horizon_s=horizon, method=s.method, rtol=s.rtol, atol=s.atol, n_points=s.n_points
     )
     return simulate(model, params, y0, settings)
+
+
+def with_value(spec: ModelSpec, path: str, value: float) -> ModelSpec:
+    """Copie de ``spec`` où la grandeur au chemin ``path`` (ex. « model.temperature »,
+    « model.layers.0.initial ») prend ``value``, dans son unité, comme valeur utilisateur."""
+    data = spec.model_dump(mode="json")
+    node: object = data
+    *parents, last = path.split(".")
+    for key in parents:
+        node = node[int(key)] if isinstance(node, list) else node[key]  # type: ignore[index]
+    target = node[int(last)] if isinstance(node, list) else node[last]  # type: ignore[index]
+    if not (isinstance(target, dict) and {"value", "unit", "source"} <= set(target)):
+        raise ValueError(f"« {path} » ne désigne pas une grandeur avec unité et source")
+    target.update(value=value, source=Source.USER.value, reference="")
+    return ModelSpec.model_validate(data)
+
+
+def sweep(spec: ModelSpec, path: str, values: Iterable[float]) -> list[tuple[float, RunResult]]:
+    """Balayage paramétrique : un run par valeur de la grandeur ``path``."""
+    return [(v, simulate_spec(with_value(spec, path, v))) for v in values]
