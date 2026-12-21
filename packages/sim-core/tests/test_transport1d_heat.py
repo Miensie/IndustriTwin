@@ -8,20 +8,20 @@ from pydantic import ValidationError
 from scipy.optimize import brentq
 from scipy.special import j0, j1
 from sim_core.contract import RunResult
-from sim_core.heat1d import convergence_study, simulate_heat1d
 from sim_core.solver import ParameterError
 from sim_core.spec import (
     Boundary,
     Heat1D,
+    Law,
     ModelSpec,
     Quantity,
     Source,
     Study,
-    TemperatureDependent,
     Threshold,
     assess,
     simulate_spec,
 )
+from sim_core.transport1d import convergence_study, simulate_1d
 
 # Granulé de PE refroidi dans l'eau (§5.4) : valeurs de test, pas des données réelles.
 R, K, RHO, CP, H = 1.5e-3, 0.4, 950.0, 2000.0, 500.0
@@ -92,7 +92,7 @@ def centre(r: RunResult) -> np.ndarray:
     ("geometry", "exact"), [("sphere", sphere_centre), ("cylinder", cylinder_centre)]
 )
 def test_centre_temperature_matches_the_eigenfunction_series(geometry: str, exact: Any) -> None:
-    r = simulate_heat1d(spec(geometry))
+    r = simulate_1d(spec(geometry))
     assert r.status == "converged"
     for t, got in zip(r.time_s[2:], centre(r)[2:], strict=True):  # Fo > 0,02 : série convergée
         assert got == pytest.approx(exact(t), abs=0.05)
@@ -101,7 +101,7 @@ def test_centre_temperature_matches_the_eigenfunction_series(geometry: str, exac
 def test_slab_between_two_plates_matches_fourier_series() -> None:
     plate = Boundary(kind="temperature", temperature=q(20.0, "degC"))
     s = spec("slab", inner=plate, outer=plate, size=q(2.0, "mm"), cells=40)
-    r = simulate_heat1d(s)
+    r = simulate_1d(s)
     length = 2e-3
     x = np.asarray(r.position_m)
     fo = ALPHA * r.time_s[5] / length**2
@@ -120,7 +120,7 @@ def test_imposed_flux_conserves_energy_exactly() -> None:
         outer=Boundary(kind="symmetry"),
         cells=17,
     )
-    r = simulate_heat1d(s)
+    r = simulate_1d(s)
     mean = field(r)[:, 1:-1].mean(axis=1)  # mailles de même volume
     expected = (T0 + 273.15) + 2e4 * r.time_s / (RHO * CP * R)
     np.testing.assert_allclose(mean, expected, rtol=1e-7)
@@ -128,7 +128,7 @@ def test_imposed_flux_conserves_energy_exactly() -> None:
 
 def test_temperature_dependent_conductivity_reaches_the_kirchhoff_profile() -> None:
     """Régime permanent : ∫k dT varie linéairement en x (transformation de Kirchhoff)."""
-    k = TemperatureDependent(
+    k = Law(
         expression="k0 * (1 + b * (T - T_ref))",
         unit="W/(m*K)",
         parameters={
@@ -141,7 +141,7 @@ def test_temperature_dependent_conductivity_reaches_the_kirchhoff_profile() -> N
     hot = Boundary(kind="temperature", temperature=q(500.0, "K"))
     cold = Boundary(kind="temperature", temperature=q(300.0, "K"))
     s = spec("slab", conductivity=k, inner=hot, outer=cold, horizon=200.0, cells=50)
-    r = simulate_heat1d(s)
+    r = simulate_1d(s)
 
     def kirchhoff(temp: np.ndarray) -> np.ndarray:
         u = temp - 300.0
@@ -154,14 +154,14 @@ def test_temperature_dependent_conductivity_reaches_the_kirchhoff_profile() -> N
 
 def test_threshold_time_matches_the_analytical_crossing() -> None:
     """Démonstrateur D1 : temps pour que le cœur du granulé passe sous 60 °C."""
-    s = spec(threshold=Threshold(position=q(0.0, "m"), temperature=q(60.0, "degC")), horizon=40.0)
+    s = spec(threshold=Threshold(position=q(0.0, "m"), value=q(60.0, "degC")), horizon=40.0)
     exact = brentq(lambda t: sphere_centre(t) - 60.0, 0.5, 40.0)
-    assert simulate_heat1d(s).outputs["t_threshold"] == pytest.approx(exact, rel=2e-3)
+    assert simulate_1d(s).outputs["t_threshold"] == pytest.approx(exact, rel=2e-3)
 
 
 def test_threshold_never_reached_is_nan_not_an_error() -> None:
-    s = spec(threshold=Threshold(position=q(0.0, "m"), temperature=q(10.0, "degC")))
-    r = simulate_heat1d(s)
+    s = spec(threshold=Threshold(position=q(0.0, "m"), value=q(10.0, "degC")))
+    r = simulate_1d(s)
     assert r.status == "converged" and np.isnan(r.outputs["t_threshold"])
 
 
@@ -174,7 +174,7 @@ def test_observed_order_of_convergence_is_two() -> None:
 def test_runs_through_the_model_spec_and_stays_exploratory() -> None:
     s = spec()
     assert ModelSpec.model_validate_json(s.model_dump_json()) == s
-    assert simulate_spec(s).fingerprint == simulate_heat1d(s).fingerprint
+    assert simulate_spec(s).fingerprint == simulate_1d(s).fingerprint
     a = assess(s)
     assert a.level == "exploratory"
     assert "model.conductivity : valeur illustrative" in a.reasons
@@ -197,5 +197,5 @@ def test_ill_posed_models_are_refused_by_the_schema(model: dict[str, Any]) -> No
 def test_inconsistent_values_are_all_reported_before_computing() -> None:
     s = spec(size=q(1.5, "kg"), probes=(q(1.0, "m"),))
     with pytest.raises(ParameterError) as e:
-        simulate_heat1d(s)
+        simulate_1d(s)
     assert any("size" in p for p in e.value.problems)
