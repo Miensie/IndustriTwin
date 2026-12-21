@@ -140,6 +140,7 @@ function VersionForm({
           variables={study.model.parameters}
           draft={params}
           onChange={setParams}
+          sources={v.sources}
         />
         {timeBased && (
           <fieldset className="flex flex-col gap-3">
@@ -148,6 +149,7 @@ function VersionForm({
               variables={study.model.states}
               draft={state}
               onChange={setState}
+              sources={v.sources}
             />
           </fieldset>
         )}

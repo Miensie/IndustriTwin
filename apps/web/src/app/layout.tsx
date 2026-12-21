@@ -12,8 +12,7 @@ const plexMono = IBM_Plex_Mono({
 
 export const metadata: Metadata = {
   title: "Matprocess",
-  description:
-    "Simulation des matériaux et des procédés assistée par IA.",
+  description: "Simulation des matériaux et des procédés assistée par IA.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -7,9 +7,11 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from sim_core.contract import Model
-from sim_core.solver import MAX_POINTS, ParameterError, SolverSettings, validate
+from sim_core.solver import MAX_POINTS, ParameterError, SolverSettings, ValidatedInputs, validate
+from sim_core.spec import LibraryModelRef, ModelSpec, Quantity, Source, assess
+from sim_core.spec import Study as SpecStudy
 from sqlalchemy import func, select, text
 
 from industria_api import audit, report
@@ -49,9 +51,17 @@ class StudyIn(BaseModel):
     model_id: Annotated[str, StringConstraints(max_length=80)]
 
 
+class SourceIn(BaseModel):
+    source: Source
+    reference: Annotated[str, StringConstraints(max_length=500)] = ""
+
+
 class VersionIn(BaseModel):
     parameters: Values = {}
     initial_state: Values = {}
+    # Source déclarée d'une valeur (hypothèse justifiée, fiche matériau…). Sans déclaration :
+    # « user » si la valeur est saisie ou modifiée, sinon la source de la version précédente.
+    sources: Annotated[dict[VarName, SourceIn], Field(max_length=200)] = {}
     comment: Annotated[str, StringConstraints(max_length=500)] = ""
 
 
@@ -77,6 +87,7 @@ class VersionOut(BaseModel):
     model_version: str
     parameters: dict[str, float]
     initial_state: dict[str, float]
+    sources: dict[str, SourceIn]
     comment: str
     created_at: datetime
 
@@ -115,6 +126,12 @@ class RunSummary(BaseModel):
     error: str | None
 
 
+class ConfidenceOut(BaseModel):
+    level: str
+    label: str
+    reasons: list[str]
+
+
 class RunDetail(RunSummary):
     study_id: uuid.UUID
     study_name: str
@@ -128,6 +145,7 @@ class RunDetail(RunSummary):
     warnings: list[dict[str, str]]
     result: dict[str, Any] | None
     cpu_seconds: float | None
+    confidence: ConfidenceOut
     model: ModelCard
 
 
@@ -207,6 +225,7 @@ def _version_out(v: StudyVersion) -> VersionOut:
         model_version=v.model_version,
         parameters=v.parameters,
         initial_state=v.initial_state,
+        sources={n: SourceIn.model_validate(e) for n, e in _sources_of(v).items()},
         comment=v.comment,
         created_at=v.created_at,
     )
@@ -247,11 +266,66 @@ def _run_summary(r: SimulationRun) -> RunSummary:
     )
 
 
+ILLUSTRATIVE = {"source": Source.ILLUSTRATIVE.value, "reference": ""}
+USER = {"source": Source.USER.value, "reference": ""}
+CONFIDENCE_LABELS = {
+    "exploratory": "Exploratoire : valeurs non confirmées",
+    "unverified": "Valeurs sourcées, résolution non vérifiée",
+}
+
+
+def _sources_of(v: StudyVersion) -> dict[str, dict[str, str]]:
+    """Source de chaque valeur ; une valeur sans source enregistrée est illustrative."""
+    return {n: v.sources.get(n, ILLUSTRATIVE) for n in (*v.parameters, *v.initial_state)}
+
+
+def _value_sources(
+    model: Model, body: VersionIn, inputs: ValidatedInputs, previous: StudyVersion | None
+) -> dict[str, dict[str, str]]:
+    given = body.parameters | body.initial_state
+    old = (previous.parameters | previous.initial_state) if previous else {}
+    old_sources = _sources_of(previous) if previous else {}
+    variables = {v.name: v for v in (*model.parameters, *model.states)}
+    values = inputs.parameters | inputs.initial_state
+    problems = [
+        f"source déclarée pour une grandeur inconnue : « {n} »"
+        for n in body.sources
+        if n not in values
+    ]
+    sources: dict[str, dict[str, str]] = {}
+    for name, value in values.items():
+        if name in body.sources:
+            entry = body.sources[name].model_dump(mode="json")
+        elif name in old and old[name] == value:
+            entry = old_sources[name]
+        elif name in given:
+            entry = USER
+        elif variables[name].illustrative_default:
+            entry = ILLUSTRATIVE
+        else:
+            ref = f"valeur par défaut du modèle {model.id} v{model.version}"
+            entry = {"source": Source.ASSUMPTION.value, "reference": ref}
+        try:
+            Quantity.model_validate({"value": value, "unit": variables[name].unit, **entry})
+        except ValidationError as e:
+            problems.append(f"{name} : {e.errors()[0]['msg'].removeprefix('Value error, ')}")
+        sources[name] = entry
+    if problems:
+        raise ParameterError(problems)
+    return sources
+
+
 def _new_version(
-    ctx: OrgContext, study: Study, model: Model, body: VersionIn, number: int
+    ctx: OrgContext,
+    study: Study,
+    model: Model,
+    body: VersionIn,
+    number: int,
+    previous: StudyVersion | None = None,
 ) -> StudyVersion:
     try:
         inputs = validate(model, body.parameters, body.initial_state)
+        sources = _value_sources(model, body, inputs, previous)
     except ParameterError as e:
         raise _invalid(e) from e
     version = StudyVersion(
@@ -262,6 +336,7 @@ def _new_version(
         model_version=model.version,
         parameters=inputs.parameters,
         initial_state=inputs.initial_state,
+        sources=sources,
         comment=body.comment,
         created_by=ctx.user.id,
     )
@@ -338,10 +413,9 @@ def get_study(study_id: uuid.UUID, ctx: Viewer) -> StudyDetail:
 @router.post("/studies/{study_id}/versions", status_code=status.HTTP_201_CREATED)
 def create_version(study_id: uuid.UUID, body: VersionIn, ctx: Editor) -> VersionOut:
     study = _study(ctx, study_id)
-    last = ctx.db.scalar(
-        select(func.max(StudyVersion.number)).where(StudyVersion.study_id == study.id)
-    )
-    return _version_out(_new_version(ctx, study, get_model(study.model_id), body, (last or 0) + 1))
+    previous = _versions(ctx, study.id)[0]
+    model = get_model(study.model_id)
+    return _version_out(_new_version(ctx, study, model, body, previous.number + 1, previous))
 
 
 @router.delete("/studies/{study_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -412,6 +486,48 @@ def list_scenarios(study_id: uuid.UUID, ctx: Viewer) -> list[ScenarioOut]:
 # --- Runs ------------------------------------------------------------------------------------
 
 
+def _run_spec(
+    model: Model, version: StudyVersion, scenario: Scenario, inputs: ValidatedInputs
+) -> ModelSpec:
+    src = _sources_of(version)
+    units = {v.name: v.unit for v in (*model.parameters, *model.states)}
+
+    def q(name: str, value: float, overridden: bool) -> Quantity:
+        entry = USER if overridden else src[name]
+        return Quantity.model_validate({"value": value, "unit": units[name], **entry})
+
+    s = scenario.settings
+    horizon = None
+    if model.steady is None:
+        default = {"source": Source.ASSUMPTION.value, "reference": "horizon par défaut du modèle"}
+        entry = USER if s.get("horizon_s") is not None else default
+        horizon = Quantity.model_validate({"value": inputs.horizon_s, "unit": "s", **entry})
+    return ModelSpec(
+        model=LibraryModelRef(model_id=model.id, model_version=model.version),
+        parameters={n: q(n, x, n in scenario.overrides) for n, x in inputs.parameters.items()},
+        initial_state={
+            n: q(n, x, n in scenario.initial_state) for n, x in inputs.initial_state.items()
+        },
+        study=SpecStudy(
+            horizon=horizon,
+            method=None if model.steady else inputs.method,
+            rtol=s["rtol"],
+            atol=s["atol"],
+            n_points=s["n_points"],
+        ),
+    )
+
+
+def _confidence(r: SimulationRun) -> ConfidenceOut:
+    if "spec" not in r.inputs:
+        reasons = ["run antérieur au suivi des sources des valeurs"]
+        return ConfidenceOut(
+            level="exploratory", label=CONFIDENCE_LABELS["exploratory"], reasons=reasons
+        )
+    a = assess(ModelSpec.model_validate(r.inputs["spec"]))
+    return ConfidenceOut(level=a.level, label=CONFIDENCE_LABELS[a.level], reasons=list(a.reasons))
+
+
 @router.post("/scenarios/{scenario_id}/runs", status_code=status.HTTP_202_ACCEPTED)
 def start_run(scenario_id: uuid.UUID, ctx: Runner) -> RunSummary:
     scenario = _scenario(ctx, scenario_id)
@@ -455,6 +571,8 @@ def start_run(scenario_id: uuid.UUID, ctx: Runner) -> RunSummary:
             "initial_state": inputs.initial_state,
             "settings": scenario.settings
             | {"horizon_s": inputs.horizon_s, "method": inputs.method},
+            # Spécification complète du run, avec la source de chaque valeur (traçabilité).
+            "spec": _run_spec(model, version, scenario, inputs).model_dump(mode="json"),
         },
     )
     ctx.db.add(run)
@@ -520,6 +638,7 @@ def get_run(run_id: uuid.UUID, ctx: Viewer) -> RunDetail:
         warnings=r.warnings or [],
         result=r.result,
         cpu_seconds=r.cpu_seconds,
+        confidence=_confidence(r),
         model=card(get_model(r.model_id, r.model_version)),
     )
 
@@ -569,6 +688,7 @@ def export_run_report(run_id: uuid.UUID, ctx: Viewer) -> Response:
         study=study.name,
         scenario=scenario.name,
         org=org.name,
+        confidence=_confidence(r).label,
     )
     audit.record(
         ctx.db,

@@ -56,6 +56,12 @@ export type ModelCard = {
   outputs: Variable[];
 };
 
+/** Origine d'une valeur : aucune valeur n'entre dans un calcul sans dire d'où elle vient. */
+export type ValueSource = {
+  source: "user" | "material_db" | "dataset" | "assumption" | "illustrative";
+  reference: string;
+};
+
 export type Version = {
   id: string;
   number: number;
@@ -63,6 +69,7 @@ export type Version = {
   model_version: string;
   parameters: Record<string, number>;
   initial_state: Record<string, number>;
+  sources: Record<string, ValueSource>;
   comment: string;
   created_at: string;
 };
@@ -134,6 +141,11 @@ export type RunDetail = RunSummary & {
     message: string;
   } | null;
   warnings: { variable: string; message: string }[];
+  confidence: {
+    level: "exploratory" | "unverified";
+    label: string;
+    reasons: string[];
+  };
   result: {
     time_s?: number[]; // modèle dynamique
     position_m?: number[]; // modèle stationnaire

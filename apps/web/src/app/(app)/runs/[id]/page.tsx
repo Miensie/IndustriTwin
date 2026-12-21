@@ -43,6 +43,7 @@ export default function RunPage() {
     <div className="flex max-w-6xl flex-col gap-6">
       <RunHeader run={run} />
       <StatusBanner run={run} />
+      <ConfidenceNote confidence={run.confidence} />
       {run.warnings.length > 0 && (
         <div role="note" className="rounded-md border border-warning p-3">
           <p className="font-semibold text-warning">
@@ -143,6 +144,38 @@ function RunHeader({ run }: { run: RunDetail }) {
       <p className="text-text-muted">
         {run.model.title} · run du {fmtDate(run.queued_at)}
       </p>
+    </div>
+  );
+}
+
+/** Statut calculé par le serveur à partir des sources des valeurs : jamais déclaré à la main. */
+function ConfidenceNote({
+  confidence,
+}: {
+  confidence: RunDetail["confidence"];
+}) {
+  const exploratory = confidence.level === "exploratory";
+  return (
+    <div
+      role="note"
+      className={`rounded-md border p-3 ${exploratory ? "border-warning" : "border-border-subtle"}`}
+    >
+      <p className={`font-semibold ${exploratory ? "text-warning" : ""}`}>
+        {exploratory && <span aria-hidden="true">⚠ </span>}
+        Statut de confiance : {confidence.label}
+      </p>
+      {confidence.reasons.length > 0 && (
+        <details>
+          <summary className="cursor-pointer">
+            Pourquoi ({confidence.reasons.length})
+          </summary>
+          <ul className="list-disc pl-5">
+            {confidence.reasons.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }
@@ -278,8 +311,8 @@ function CompareWith({ run }: { run: RunDetail }) {
     <Panel title="Comparer avec un autre run">
       {others.length === 0 ? (
         <p>
-          Aucun autre run réussi sur cette étude. Créez un second scénario dans le
-          studio pour comparer.
+          Aucun autre run réussi sur cette étude. Créez un second scénario dans
+          le studio pour comparer.
         </p>
       ) : (
         // Formulaire GET natif : la comparaison s'ouvre même sans JavaScript.

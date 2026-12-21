@@ -279,8 +279,10 @@ def test_pdf_report_is_tagged_and_escaped(register: Register) -> None:
         }
     )
     run.queued_at = __import__("datetime").datetime.now()
-    html = build_html(run, LIBRARY["heated-tank"], study="T", scenario=s["name"], org="O")
-    assert "<script>" not in html and "&lt;script&gt;" in html
+    html = build_html(
+        run, LIBRARY["heated-tank"], study="T", scenario=s["name"], org="O", confidence="<b>"
+    )
+    assert "<script>" not in html and "&lt;script&gt;" in html and "&lt;b&gt;" in html
     assert "domaine validé" in html and 'alt="Courbe de' in html
     other = register("bob@b.example", "B")
     assert other.get(f"/api/runs/{pending['id']}/report.pdf").status_code == 404
@@ -311,3 +313,87 @@ def test_steady_exchanger_runs_through_the_api(register: Register) -> None:
     assert csv[0] == "x [m],T_h [K],T_c [K]" and len(csv) == 22
     pdf = client.get(f"/api/runs/{run['id']}/report.pdf")
     assert pdf.status_code == 200
+
+
+def test_default_values_are_illustrative_so_the_run_is_exploratory(register: Register) -> None:
+    client = register("eng@a.example")
+    t = study(client)
+    v = t["latest_version"]
+    assert {e["source"] for e in v["sources"].values()} == {"illustrative"}
+    assert set(v["sources"]) == set(v["parameters"]) | set(v["initial_state"])
+    run = run_to_completion(client, scenario(client, v["id"])["id"])
+    assert run["confidence"]["level"] == "exploratory"
+    assert len(run["confidence"]["reasons"]) == len(v["sources"])
+    spec = run["inputs"]["spec"]
+    assert spec["model"] == {"kind": "library", "model_id": "heated-tank", "model_version": "1.0.0"}
+
+
+def test_only_changed_or_declared_values_change_source(register: Register) -> None:
+    client = register("eng@a.example")
+    t = study(client)
+    v1 = t["latest_version"]
+    name, *others = sorted(v1["parameters"])
+    body = {
+        "parameters": v1["parameters"] | {name: v1["parameters"][name] + 1.0},
+        "initial_state": v1["initial_state"],
+        "sources": {others[0]: {"source": "assumption", "reference": "fiche fournisseur, 2026"}},
+    }
+    r = client.post(f"/api/studies/{t['id']}/versions", json=body)
+    assert r.status_code == 201, r.text
+    sources = r.json()["sources"]
+    assert sources[name]["source"] == "user"
+    assert sources[others[0]] == {"source": "assumption", "reference": "fiche fournisseur, 2026"}
+    assert sources[others[1]]["source"] == "illustrative"
+
+
+def test_fully_sourced_values_leave_the_exploratory_status(register: Register) -> None:
+    client = register("eng@a.example")
+    t = study(client)
+    v1 = t["latest_version"]
+    names = [*v1["parameters"], *v1["initial_state"]]
+    body = {
+        "parameters": v1["parameters"],
+        "initial_state": v1["initial_state"],
+        "sources": {n: {"source": "user"} for n in names},
+    }
+    v2 = client.post(f"/api/studies/{t['id']}/versions", json=body).json()
+    run = run_to_completion(client, scenario(client, v2["id"])["id"])
+    assert run["confidence"] == {
+        "level": "unverified",
+        "label": "Valeurs sourcées, résolution non vérifiée",
+        "reasons": [],
+    }
+
+
+def test_scenario_overrides_are_traced_as_user_values(register: Register) -> None:
+    client = register("eng@a.example")
+    t = study(client)
+    v = t["latest_version"]
+    name = sorted(v["parameters"])[0]
+    s = scenario(client, v["id"], overrides={name: v["parameters"][name]})
+    run = run_to_completion(client, s["id"])
+    assert run["inputs"]["spec"]["parameters"][name]["source"] == "user"
+    assert f"{name} : valeur illustrative" not in run["confidence"]["reasons"]
+
+
+@pytest.mark.parametrize(
+    ("sources", "problem"),
+    [
+        ({"Q_heat": {"source": "assumption"}}, "doit citer sa référence"),
+        ({"inconnue": {"source": "user"}}, "grandeur inconnue"),
+    ],
+)
+def test_invalid_sources_are_refused(
+    register: Register, sources: dict[str, Any], problem: str
+) -> None:
+    client = register("eng@a.example")
+    t = study(client)
+    v1 = t["latest_version"]
+    body = {
+        "parameters": v1["parameters"],
+        "initial_state": v1["initial_state"],
+        "sources": sources,
+    }
+    r = client.post(f"/api/studies/{t['id']}/versions", json=body)
+    assert r.status_code == 422
+    assert any(problem in p for p in r.json()["detail"]["problems"]), r.json()

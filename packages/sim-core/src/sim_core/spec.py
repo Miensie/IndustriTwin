@@ -7,6 +7,7 @@ vient. La v1 ne référence que les modèles de la bibliothèque ; les physiques
 """
 
 import math
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal, Self
 
@@ -85,6 +86,32 @@ class ModelSpec(_Strict):
     parameters: dict[str, Quantity] = {}
     initial_state: dict[str, Quantity] = {}
     study: Study = Study()
+
+
+class Confidence(StrEnum):
+    """Statut de confiance d'un résultat (docs/v2-simulation/03 §5). Les niveaux « vérifié »,
+    « calibré » et « validé » arriveront avec les études de convergence et la calibration."""
+
+    EXPLORATORY = "exploratory"  # au moins une valeur illustrative ou une hypothèse non validée
+    UNVERIFIED = "unverified"  # valeurs sourcées, résolution pas encore vérifiée
+
+
+@dataclass(frozen=True)
+class Assessment:
+    level: Confidence
+    reasons: tuple[str, ...]
+
+
+def assess(spec: ModelSpec) -> Assessment:
+    """Statut calculé à partir de la spécification : jamais déclaré à la main."""
+    values = {**spec.parameters, **spec.initial_state}
+    reasons = [
+        f"{n} : valeur illustrative" for n, q in values.items() if q.source is Source.ILLUSTRATIVE
+    ]
+    reasons += [
+        f"hypothèse non validée : {a.text}" for a in spec.assumptions if a.status == "proposed"
+    ]
+    return Assessment(Confidence.EXPLORATORY if reasons else Confidence.UNVERIFIED, tuple(reasons))
 
 
 def from_library(model: Model) -> ModelSpec:

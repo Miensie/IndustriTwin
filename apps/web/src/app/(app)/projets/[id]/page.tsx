@@ -44,8 +44,8 @@ export default function ProjectPage() {
       <Panel title="Études">
         {studies.length === 0 ? (
           <p>
-            Ce projet n&apos;a pas encore d&apos;étude. Créez-en une à partir de la
-            bibliothèque.
+            Ce projet n&apos;a pas encore d&apos;étude. Créez-en une à partir de
+            la bibliothèque.
           </p>
         ) : (
           <ul className="divide-y divide-border-subtle">

@@ -143,6 +143,7 @@ class StudyVersion(Base):
     model_version: Mapped[str] = mapped_column(String(20))
     parameters: Mapped[dict[str, float]] = mapped_column(JSONB)
     initial_state: Mapped[dict[str, float]] = mapped_column(JSONB)
+    sources: Mapped[dict[str, dict[str, str]]] = mapped_column(JSONB, default=dict)
     comment: Mapped[str] = mapped_column(String(500), default="")
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Equation } from "@/components/Equation";
 import { Field, inputClass } from "@/components/ui";
 import { fmt } from "@/lib/client";
-import type { Variable } from "@/lib/types";
+import type { ValueSource, Variable } from "@/lib/types";
 
 export type Draft = Record<string, string>;
 
@@ -35,6 +35,21 @@ export function check(
   return {};
 }
 
+function sourceHint(s: ValueSource): string {
+  switch (s.source) {
+    case "illustrative":
+      return "Valeur par défaut illustrative : remplacez-la par la vôtre.";
+    case "user":
+      return "Source enregistrée : saisie utilisateur.";
+    case "assumption":
+      return `Hypothèse : ${s.reference}`;
+    case "material_db":
+      return `Base de matériaux : ${s.reference}`;
+    case "dataset":
+      return `Identifiée sur le jeu de données ${s.reference}`;
+  }
+}
+
 export function parseDraft(draft: Draft): Record<string, number> {
   return Object.fromEntries(
     Object.entries(draft).map(([k, s]) => [k, parse(s)]),
@@ -46,10 +61,13 @@ export function QuantityFields({
   variables,
   draft,
   onChange,
+  sources,
 }: {
   variables: Variable[];
   draft: Draft;
   onChange: (draft: Draft) => void;
+  /** Sources enregistrées de la version affichée, si elle existe. */
+  sources?: Record<string, ValueSource>;
 }) {
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   return (
@@ -73,9 +91,11 @@ export function QuantityFields({
             }
             hint={
               warning ??
-              (v.illustrative_default
-                ? "Valeur par défaut illustrative : remplacez-la par la vôtre."
-                : undefined)
+              (sources?.[v.name]
+                ? sourceHint(sources[v.name])
+                : v.illustrative_default
+                  ? "Valeur par défaut illustrative : remplacez-la par la vôtre."
+                  : undefined)
             }
             error={error}
           >

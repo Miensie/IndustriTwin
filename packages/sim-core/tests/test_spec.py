@@ -5,7 +5,16 @@ import pytest
 from pydantic import ValidationError
 from sim_core.models import CSTR, LIBRARY
 from sim_core.solver import ParameterError, simulate
-from sim_core.spec import ModelSpec, Quantity, Source, from_library, simulate_spec
+from sim_core.spec import (
+    Assumption,
+    Confidence,
+    ModelSpec,
+    Quantity,
+    Source,
+    assess,
+    from_library,
+    simulate_spec,
+)
 
 
 @pytest.mark.parametrize("model_id", sorted(LIBRARY))
@@ -73,6 +82,25 @@ def test_unknown_model_or_version_is_refused() -> None:
 def test_a_value_without_valid_unit_or_source_is_refused(fields: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         Quantity.model_validate(fields)
+
+
+def test_confidence_is_exploratory_until_every_value_is_sourced() -> None:
+    spec = from_library(CSTR)
+    assert assess(spec).level is Confidence.EXPLORATORY
+    assert len(assess(spec).reasons) == len(spec.parameters) + len(spec.initial_state)
+    sourced = spec.model_copy(
+        update={
+            "parameters": {n: _q(q.value, q.unit) for n, q in spec.parameters.items()},
+            "initial_state": {n: _q(q.value, q.unit) for n, q in spec.initial_state.items()},
+        }
+    )
+    assert assess(sourced).level is Confidence.UNVERIFIED and assess(sourced).reasons == ()
+    pending = sourced.model_copy(update={"assumptions": (Assumption(text="mélange parfait"),)})
+    assert assess(pending).level is Confidence.EXPLORATORY
+    validated = sourced.model_copy(
+        update={"assumptions": (Assumption(text="mélange parfait", status="validated"),)}
+    )
+    assert assess(validated).level is Confidence.UNVERIFIED
 
 
 def _q(value: float, unit: str) -> Quantity:

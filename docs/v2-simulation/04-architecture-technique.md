@@ -51,7 +51,7 @@ Workers de calcul, un pool par image de moteur
 | Temps réel | **Server-Sent Events** pour progression et flux de l'agent | WebSockets | Unidirectionnel suffit, passe les proxys, plus simple ; WebSockets seulement si l'édition collaborative simultanée arrive |
 | File de jobs | PostgreSQL (existant) | Redis + Celery | Une dépendance de moins ; transactions et RLS dans la même base |
 | Stockage objet | S3 compatible (fournisseur européen) | Disque local | Champs volumineux, export, conservation |
-| Unités | `pint` (existant) + vérification dimensionnelle des expressions par SymPy | | §2 du cours : la majorité des erreurs viennent des unités |
+| Unités | `pint` (existant) + vérification dimensionnelle des expressions (`sim_core.expressions`, arbre `ast` en liste blanche + `pint`) | | §2 du cours : la majorité des erreurs viennent des unités |
 | Moteurs | Images Docker séparées, une par famille | Tout dans le même environnement Python | FEniCSx s'installe par conda ou Docker, avec ses propres versions de Python, PETSc et MPI ; découpler ces versions de celles de l'API (Python 3.14) évite des conflits **(compatibilité de chaque moteur avec Python 3.14 à vérifier)** |
 | Isolation des runs | Conteneur par run : réseau coupé, système de fichiers en lecture seule sauf un dossier de travail, utilisateur non root, cgroups CPU/RAM/PID, délai dur, seccomp par défaut | Processus enfant (actuel) | Exigence « environnements isolés avec limites de ressources » ; gVisor ou Kata à évaluer pour l'offre Enterprise |
 | Orchestration | Phase 1-2 : Docker sur des serveurs dédiés pilotés par le worker ; phase 3+ : Kubernetes (Jobs) quand plusieurs nœuds de calcul | Kubernetes dès le début | Coût d'exploitation trop élevé pour une équipe d'une personne |
@@ -86,7 +86,7 @@ Ce moteur couvre seul les chapitres 4 à 7 et 11 du cours, soit l'essentiel du M
 ## 6. Sécurité : points propres à ce produit
 
 1. **Aucune exécution de code produit par le LLM.** L'IA n'a accès qu'à des outils typés qui modifient une `ModelSpec` ; la `ModelSpec` est validée puis traduite par un adaptateur écrit et testé par nous.
-2. **Expressions saisies par l'utilisateur** (ex. k(T) = A·exp(−Ea/RT)) : analysées par SymPy avec une grammaire restreinte (pas d'`eval`, pas d'attributs, liste blanche de fonctions), puis compilées en fonctions NumPy. Le prompt de la première conception listait déjà « langage d'équations utilisateur sûr » comme étude nécessaire.
+2. **Expressions saisies par l'utilisateur** (ex. k(T) = A·exp(−Ea/RT)) : analysées par le module `ast` de Python avec une liste blanche de nœuds (pas d'`eval`, pas d'attributs, liste blanche de fonctions), vérifiées dimensionnellement par `pint`, puis évaluées avec NumPy. SymPy n'est pas utilisé pour lire les expressions : `sympify` repose sur `eval` (fait en tranche 1.1). Le prompt de la première conception listait déjà « langage d'équations utilisateur sûr » comme étude nécessaire.
 3. **Fichiers CAO importés** : traités dans un conteneur sans réseau, taille et complexité bornées.
 4. **Injection d'instructions** via documents joints ou descriptions : le contenu joint est traité comme donnée ; les actions coûteuses ou destructrices de l'agent demandent confirmation de l'utilisateur.
 5. **Facturation** : le coût estimé est affiché et réservé avant le lancement ; un run ne peut pas dépasser les crédits réservés (arrêt propre au plafond).

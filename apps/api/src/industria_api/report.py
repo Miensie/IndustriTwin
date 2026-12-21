@@ -97,7 +97,9 @@ def _var(v: Variable) -> str:
     return f"{escape(v.description)} ({escape(v.name)})"
 
 
-def build_html(run: SimulationRun, model: Model, *, study: str, scenario: str, org: str) -> str:
+def build_html(
+    run: SimulationRun, model: Model, *, study: str, scenario: str, org: str, confidence: str
+) -> str:
     result: dict[str, Any] = run.result or {}
     solver: dict[str, Any] = run.solver_report or {}
     inputs = run.inputs
@@ -115,6 +117,7 @@ def build_html(run: SimulationRun, model: Model, *, study: str, scenario: str, o
         ["Étude", escape(study)],
         ["Scénario", escape(scenario)],
         ["Modèle", f"{escape(model.title)} ({escape(model.id)}, version {escape(model.version)})"],
+        ["Statut de confiance", escape(confidence)],
         ["Run lancé le", f"{run.queued_at:%d/%m/%Y %H:%M} UTC"],
         ["Rapport généré le", f"{datetime.now(UTC):%d/%m/%Y %H:%M} UTC"],
         ["sim-core", escape(run.sim_core_version or "—")],
