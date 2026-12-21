@@ -501,18 +501,30 @@ def simulate_spec(spec: ModelSpec) -> RunResult:
     return simulate(model, params, y0, settings)
 
 
-def with_value(spec: ModelSpec, path: str, value: float) -> ModelSpec:
-    """Copie de ``spec`` où la grandeur au chemin ``path`` (ex. « model.temperature »,
-    « model.layers.0.initial ») prend ``value``, dans son unité, comme valeur utilisateur."""
-    data = spec.model_dump(mode="json")
-    node: object = data
-    *parents, last = path.split(".")
-    for key in parents:
-        node = node[int(key)] if isinstance(node, list) else node[key]  # type: ignore[index]
-    target = node[int(last)] if isinstance(node, list) else node[last]  # type: ignore[index]
-    if not (isinstance(target, dict) and {"value", "unit", "source"} <= set(target)):
+def _target(data: object, path: str) -> dict[str, object]:
+    node = data
+    for key in path.split("."):
+        try:
+            node = node[int(key)] if isinstance(node, list) else node[key]  # type: ignore[index]
+        except (KeyError, IndexError, ValueError, TypeError) as e:
+            raise ValueError(f"« {path} » : chemin introuvable dans la spec") from e
+    if not (isinstance(node, dict) and {"value", "unit", "source"} <= set(node)):
         raise ValueError(f"« {path} » ne désigne pas une grandeur avec unité et source")
-    target.update(value=value, source=Source.USER.value, reference="")
+    return node
+
+
+def quantity_at(spec: ModelSpec, path: str) -> Quantity:
+    """Grandeur au chemin ``path`` (ex. « model.reactions.0.rate.parameters.k »)."""
+    return Quantity.model_validate(_target(spec.model_dump(mode="json"), path))
+
+
+def with_value(
+    spec: ModelSpec, path: str, value: float, source: Source = Source.USER, reference: str = ""
+) -> ModelSpec:
+    """Copie de ``spec`` où la grandeur au chemin ``path`` (ex. « model.temperature »,
+    « model.layers.0.initial ») prend ``value``, dans son unité."""
+    data = spec.model_dump(mode="json")
+    _target(data, path).update(value=value, source=source.value, reference=reference)
     return ModelSpec.model_validate(data)
 
 
