@@ -61,9 +61,10 @@ Chaque moteur est caché derrière un adaptateur qui implémente le même contra
 
 ```python
 class EngineAdapter(Protocol):
-    name: str                      # ex. "fem-skfem"
-    version: str                   # version du moteur ET de l'adaptateur
-    def supports(self, spec: ModelSpec) -> Support: ...       # oui / non, avec raison
+    name: str  # ex. "fem-skfem"
+    version: str  # version du moteur ET de l'adaptateur
+
+    def supports(self, spec: ModelSpec) -> Support: ...  # oui / non, avec raison
     def estimate(self, spec: ModelSpec) -> ResourceEstimate: ...  # nb d'inconnues, RAM, durée
     def run(self, spec: ModelSpec, workdir: Path, progress: Callable) -> RunOutput: ...
 ```

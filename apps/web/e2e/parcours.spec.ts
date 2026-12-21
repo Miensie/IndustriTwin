@@ -146,7 +146,12 @@ test("parcours complet : compte, étude, deux scénarios, comparaison, exports",
   await page
     .getByLabel("Modèle de la bibliothèque")
     .selectOption({ label: "Échangeur thermique contre-courant (ε-NTU)" });
+  // Échec intermittent en CI ici (2026-12-21) : vérifie que le formulaire n'a pas été vidé.
+  await expect(page.getByLabel("Nom de l'étude")).toHaveValue(
+    "Échangeur E-201",
+  );
   await page.getByRole("button", { name: "Créer l'étude" }).click();
+  await expect(page).toHaveURL(/\/etudes\//);
   await expect(
     page.getByRole("heading", { name: "Échangeur E-201", level: 1 }),
   ).toBeVisible();
