@@ -10,7 +10,7 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Annotated, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Literal, Self
 
 import pint
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -18,6 +18,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sim_core.contract import UNITS, Method, Model, RunResult, Variable
 from sim_core.models import LIBRARY
 from sim_core.solver import ParameterError, SolverSettings, simulate
+
+if TYPE_CHECKING:
+    from sim_core.expressions import Expression
 
 
 class _Strict(BaseModel):
@@ -81,11 +84,12 @@ class LibraryModelRef(_Strict):
     model_version: str = Field(min_length=1, max_length=20)
 
 
-class TemperatureDependent(_Strict):
-    """Propriété fonction de la température T (en K), ex. ``k0 * (1 + b * (T - T_ref))``.
+class Law(_Strict):
+    """Loi d'une grandeur, ex. ``k0 * (1 + b * (T - T_ref))`` ou ``D0 * exp(-Ea / (R * T))``.
 
-    Les nombres d'une expression sont sans dimension : un coefficient dimensionné (b en 1/K)
-    est un paramètre nommé, avec son unité et sa source.
+    Les variables d'état utilisables (T, C…) dépendent du modèle qui contient la loi, qui la
+    vérifie. Les nombres d'une expression sont sans dimension : un coefficient dimensionné
+    (b en 1/K) est un paramètre nommé, avec son unité et sa source.
     """
 
     expression: str = Field(min_length=1, max_length=500)
@@ -96,21 +100,43 @@ class TemperatureDependent(_Strict):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        from sim_core.expressions import ExpressionError, parse_expression
-
-        if "T" in self.parameters:
-            raise ValueError("« T » est réservé à la température")
-        variables = {"T": "K"} | {n: p.for_expression()[1] for n, p in self.parameters.items()}
-        try:
-            parse_expression(self.expression, self.unit, variables)
-        except ExpressionError as e:
-            raise ValueError(str(e)) from e
         if self.source in _NEEDS_REFERENCE and not self.reference.strip():
             raise ValueError(f"une valeur de source « {self.source} » doit citer sa référence")
         return self
 
+    def compile(self, state: dict[str, str]) -> Expression:
+        """Expression vérifiée avec les variables d'état ``state`` (nom → unité)."""
+        from sim_core.expressions import parse_expression
 
-Property = Quantity | TemperatureDependent
+        clash = set(state) & set(self.parameters)
+        if clash:
+            raise ValueError(f"nom réservé à une variable d'état : {', '.join(sorted(clash))}")
+        variables = state | {n: p.for_expression()[1] for n, p in self.parameters.items()}
+        return parse_expression(self.expression, self.unit, variables)
+
+
+def _check_laws(owner: BaseModel, state: dict[str, str]) -> None:
+    """Vérifie toutes les lois d'un modèle avec ses variables d'état ; message en clair."""
+    from sim_core.expressions import ExpressionError
+
+    for name, value in ((n, getattr(owner, n)) for n in type(owner).model_fields):
+        laws = [value] if isinstance(value, Law) else []
+        if isinstance(value, tuple):
+            laws = [
+                x
+                for item in value
+                if isinstance(item, BaseModel)
+                for x in (getattr(item, n) for n in type(item).model_fields)
+                if isinstance(x, Law)
+            ]
+        for law in laws:
+            try:
+                law.compile(state)
+            except (ExpressionError, ValueError) as e:
+                raise ValueError(f"{name} : {e}") from e
+
+
+Property = Quantity | Law
 
 
 class Boundary(_Strict):
@@ -139,10 +165,11 @@ class Boundary(_Strict):
 
 
 class Threshold(_Strict):
-    """Événement « temps pour que T(position) franchisse ``temperature`` »."""
+    """Événement « temps pour que la grandeur franchisse ``value`` » en ``position``, ou en
+    moyenne sur le volume si ``position`` est absente (ex. teneur moyenne en antioxydant)."""
 
-    position: Quantity
-    temperature: Quantity
+    position: Quantity | None = None
+    value: Quantity
 
 
 class Heat1D(_Strict):
@@ -167,6 +194,85 @@ class Heat1D(_Strict):
             raise ValueError(
                 "au centre d'un cylindre ou d'une sphère, la condition est la symétrie"
             )
+        _check_laws(self, {"T": "K"})
+        return self
+
+
+class MassBoundary(_Strict):
+    """Frontière pour une espèce ; concentrations côté matériau, flux compté positif entrant.
+
+    « reservoir » : milieu bien mélangé (liquide au contact d'un film, §6.2) de profondeur
+    équivalente ``depth`` = volume / aire de contact ; à l'interface, C(surface) = K · C(milieu).
+    """
+
+    kind: Literal["concentration", "flux", "convection", "symmetry", "reservoir"]
+    concentration: Quantity | None = None  # « concentration »
+    flux: Quantity | None = None  # « flux », (unité de C)·m/s
+    h: Quantity | None = None  # « convection » (perte en surface, §11), m/s
+    ambient: Quantity | None = None  # « convection », concentration équivalente du milieu
+    depth: Quantity | None = None  # « reservoir », m
+    partition: Quantity | None = None  # « reservoir », K sans dimension
+    initial: Quantity | None = None  # « reservoir », concentration initiale du milieu
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        needed = {
+            "concentration": ("concentration",),
+            "flux": ("flux",),
+            "convection": ("h", "ambient"),
+            "symmetry": (),
+            "reservoir": ("depth", "partition", "initial"),
+        }[self.kind]
+        fields = ("concentration", "flux", "h", "ambient", "depth", "partition", "initial")
+        given = {n for n in fields if getattr(self, n) is not None}
+        if given != set(needed):
+            raise ValueError(
+                f"une condition « {self.kind} » attend exactement : {needed or 'rien'}"
+            )
+        return self
+
+
+class Layer(_Strict):
+    """Couche d'un multicouche. ``solubility`` relative : à l'équilibre entre deux couches,
+    C2 / C1 = S2 / S1 (coefficient de partage, §6.5). Une seule couche : laisser vide (1)."""
+
+    thickness: Quantity
+    diffusivity: Property  # m²/s, loi possible en T et C
+    solubility: Quantity | None = None  # sans dimension, 1 par défaut
+    initial: Quantity  # concentration initiale uniforme dans la couche
+    cells: int | None = Field(default=None, ge=4, le=5000)
+
+
+class Diffusion1D(_Strict):
+    """Diffusion de Fick 1D isotherme avec réaction : dC/dt = div(D grad C) + r(C, T)."""
+
+    kind: Literal["diffusion1d"] = "diffusion1d"
+    species: str = Field(min_length=1, max_length=80)
+    unit: str = Field(min_length=1, max_length=64)  # unité de concentration, ex. "mol/m**3"
+    geometry: Literal["slab", "cylinder", "sphere"]
+    temperature: Quantity  # isotherme ; utilisable comme T dans les lois
+    layers: tuple[Layer, ...] = Field(min_length=1, max_length=10)
+    reaction: Law | None = None  # vitesse de production, (unité de C)/s ; négative si consommée
+    inner: MassBoundary
+    outer: MassBoundary
+    cells: int = Field(default=60, ge=4, le=5000)  # réparties selon l'épaisseur des couches
+    probes: tuple[Quantity, ...] = ()
+    threshold: Threshold | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.geometry != "slab" and self.inner.kind != "symmetry":
+            raise ValueError(
+                "au centre d'un cylindre ou d'une sphère, la condition est la symétrie"
+            )
+        try:
+            UNITS.Unit(self.unit)
+        except (pint.errors.UndefinedUnitError, ValueError, AssertionError) as e:
+            raise ValueError(f"unité de concentration inconnue : « {self.unit} »") from e
+        state = {"C": self.unit, "T": "K"}
+        _check_laws(self, state)
+        for layer in self.layers:
+            _check_laws(layer, state)
         return self
 
 
@@ -182,7 +288,7 @@ class ModelSpec(_Strict):
     schema_version: Literal[1] = 1
     problem: Problem = Problem()
     assumptions: tuple[Assumption, ...] = ()
-    model: Annotated[LibraryModelRef | Heat1D, Field(discriminator="kind")]
+    model: Annotated[LibraryModelRef | Heat1D | Diffusion1D, Field(discriminator="kind")]
     parameters: dict[str, Quantity] = {}
     initial_state: dict[str, Quantity] = {}
     study: Study = Study()
@@ -202,9 +308,9 @@ class Assessment:
     reasons: tuple[str, ...]
 
 
-def _sourced(obj: object, path: str) -> list[tuple[str, Quantity | TemperatureDependent]]:
+def _sourced(obj: object, path: str) -> list[tuple[str, Quantity | Law]]:
     """Toutes les valeurs sourcées d'un objet de la spécification, avec leur chemin."""
-    if isinstance(obj, Quantity | TemperatureDependent):
+    if isinstance(obj, Quantity | Law):
         return [(path, obj)]
     items: Iterable[tuple[str, object]]
     if isinstance(obj, BaseModel):
@@ -275,10 +381,10 @@ def simulate_spec(spec: ModelSpec) -> RunResult:
     Lève ``ParameterError`` avec tous les problèmes trouvés : modèle ou version inconnus,
     grandeur inconnue, unité incompatible, puis les contrôles habituels de ``validate``.
     """
-    if isinstance(spec.model, Heat1D):
-        from sim_core.heat1d import simulate_heat1d  # import local : évite un import circulaire
+    if isinstance(spec.model, Heat1D | Diffusion1D):
+        from sim_core.transport1d import simulate_1d  # import local : évite un import circulaire
 
-        return simulate_heat1d(spec)
+        return simulate_1d(spec)
     model = LIBRARY.get(spec.model.model_id)
     if model is None:
         raise ParameterError([f"modèle inconnu : « {spec.model.model_id} »"])
