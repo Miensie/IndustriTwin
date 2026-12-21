@@ -10,6 +10,8 @@ const PASSWORD = "parcours-e2e-phrase-longue";
 
 /** 0 violation « serious » ou « critical » (critère d'acceptation, docs/03). */
 async function expectAccessible(page: Page, where: string) {
+  // Next 16 diffuse <title> après la navigation : sans cette attente, axe peut passer avant.
+  await expect(page).toHaveTitle(/\S/);
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
