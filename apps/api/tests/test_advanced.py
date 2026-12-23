@@ -180,3 +180,16 @@ def test_web_templates_are_valid_specs(register: Register) -> None:
             f"/api/projects/{pid}/spec-studies", json={"name": t["id"], "spec": t["spec"]}
         )
         assert r.status_code == 201, (t["id"], r.text)
+
+
+def test_d5_survives_storage_with_the_course_result(register: Register) -> None:
+    """Spec relue depuis PostgreSQL (JSONB ne garde pas l'ordre des clés) : 31,5 s du cours."""
+    templates = json.loads(
+        (Path(__file__).parents[2] / "web/src/lib/spec-templates.json").read_text("utf-8")
+    )
+    moule = next(t for t in templates if t["id"] == "moule")
+    client = register("eng@a.example")
+    study = spec_study(client, moule["spec"])
+    result = run(client, study["latest_version"]["id"], {}, ("heavy",))
+    assert result["status"] == "succeeded", result["error"]
+    assert result["result"]["outputs"]["t_threshold"] == pytest.approx(31.5, abs=0.25)

@@ -12,10 +12,14 @@ ROOT = Path(__file__).parents[1]
 
 def main() -> None:
     sys.path[:0] = [str(ROOT / "packages/sim-core/tests"), str(ROOT / "packages/engine-fem/tests")]
-    from sim_core.spec import MassBoundary
+    from sim_core.spec import MassBoundary, Threshold
     from test_calibration import chain
     from test_study import d5, d6
+    from test_transport1d_heat import spec as granule
     from test_transport1d_mass import TAU, q, spec
+
+    d1 = granule(threshold=Threshold(position=q(0.0, "m"), value=q(60.0, "degC")), horizon=40.0)
+    d1 = d1.model_copy(update={"study": d1.study.model_copy(update={"n_points": 201})})
 
     liquid = MassBoundary(
         kind="reservoir",
@@ -24,6 +28,12 @@ def main() -> None:
         initial=q(0.0, "mol/m**3"),
     )
     templates = [
+        {
+            "id": "granule",
+            "title": "Refroidissement d'un granulé de PE dans l'eau (D1)",
+            "description": "Conduction 1D dans une sphère : le cœur passe sous 60 °C (§5.4).",
+            "spec": d1.model_dump(mode="json"),
+        },
         {
             "id": "cinetique",
             "title": "Cinétique : réactions consécutives A → B → C",

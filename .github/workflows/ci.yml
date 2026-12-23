@@ -98,6 +98,8 @@ jobs:
           -v owner_pw=ci-owner -v app_pw=ci-app -f infra/init-roles.sql
       - name: Bibliothèques du rendu PDF (WeasyPrint)
         run: sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core
+      - name: Bibliothèques du mailleur (Gmsh), pour les études éléments finis du parcours
+        run: sudo apt-get install -y --no-install-recommends libglu1-mesa libxcursor1 libxft2 libxinerama1 libxrender1 libxi6
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.14"

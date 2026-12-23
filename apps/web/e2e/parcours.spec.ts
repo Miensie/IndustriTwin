@@ -46,8 +46,12 @@ async function linkFromOutbox(to: string, subject: string): Promise<string> {
 }
 
 async function waitForRun(page: Page) {
+  // Un run en échec s'affiche en alerte : la chercher aussi, pour que le test montre l'erreur.
   await expect(
-    page.getByRole("status").filter({ hasText: /Réussi|Échec|Délai/ }),
+    page
+      .getByRole("status")
+      .or(page.getByRole("alert"))
+      .filter({ hasText: /Réussi|Échec|Délai/ }),
   ).toContainText("Réussi", {
     timeout: 90_000,
   });
@@ -203,9 +207,38 @@ test("parcours complet : compte, étude, deux scénarios, comparaison, exports",
   await page.getByLabel("Point de départ").selectOption("moule");
   await page.getByRole("button", { name: "Créer depuis le point de départ" }).click();
   await expect(page.getByRole("heading", { name: "Moule E2E", level: 1 })).toBeVisible();
+  // Eau des canaux à 60 °C au lieu de 20 °C : le cours donne 37,5 s (§12.3.4).
+  const moule = page.getByRole("navigation", { name: "Arbre du modèle" });
+  for (const canal of ["canaux_bas", "canaux_haut"]) {
+    await moule.getByRole("button", { name: `${canal} (convection)` }).click();
+    await page.getByRole("group", { name: "Valeur" }).getByLabel("Valeur").fill("60");
+  }
+  await page.getByRole("button", { name: "Enregistrer la version 2" }).click();
+  await expect(page.getByText(/\(fem\) · version 2 du/)).toBeVisible();
   await page.getByRole("button", { name: "Lancer le calcul" }).click();
   await waitForRun(page);
   await expect(page.getByRole("img", { name: /Champ « Température »/ })).toBeVisible();
-  await expect(page.getByText(/t_threshold/)).toBeVisible();
+  await expect(page.getByText(/^37,5 s$/)).toBeVisible();
   await expectAccessible(page, "champ éléments finis");
+
+  // D1 dans l'interface : seuil passé à 80 °C, temps exact 4,4154 s (série de Fourier, §5.4).
+  await page
+    .getByRole("navigation", { name: "Fil d'Ariane" })
+    .getByRole("link", { name: "Projets" })
+    .click();
+  await page.getByRole("link", { name: "Pasteurisation E2E" }).click();
+  await page.getByLabel("Intitulé de l'étude avancée").fill("Granulé E2E");
+  await page.getByLabel("Point de départ").selectOption("granule");
+  await page.getByRole("button", { name: "Créer depuis le point de départ" }).click();
+  await expect(page.getByRole("heading", { name: "Granulé E2E", level: 1 })).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Arbre du modèle" })
+    .getByRole("button", { name: "Seuil" })
+    .click();
+  await page.getByRole("group", { name: "Valeur" }).getByLabel("Valeur").fill("80");
+  await page.getByRole("button", { name: "Enregistrer la version 2" }).click();
+  await expect(page.getByText(/\(heat1d\) · version 2 du/)).toBeVisible();
+  await page.getByRole("button", { name: "Lancer le calcul" }).click();
+  await waitForRun(page);
+  await expect(page.getByText(/^4,41[56]\d* s$/)).toBeVisible();
 });

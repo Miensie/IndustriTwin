@@ -55,11 +55,18 @@ class HeatBoundary(_Strict):
         return self
 
 
+class InitialTemperature(_Strict):
+    domains: Name
+    value: Quantity
+
+
 class Heat(_Strict):
     """Stationnaire sans ``horizon`` ; sinon transitoire (Euler implicite, pas ``step``)."""
 
     boundaries: list[HeatBoundary] = Field(default_factory=list)
-    initial: dict[Name, Quantity] = Field(default_factory=dict)  # par sélection de domaines
+    # Liste ordonnée : aux nœuds communs à deux domaines, le dernier cité l'emporte. Pas de
+    # dictionnaire ici, PostgreSQL (JSONB) ne conserve pas l'ordre des clés.
+    initial: list[InitialTemperature] = Field(default_factory=list)
     horizon: Quantity | None = None
     step: Quantity | None = None
 
@@ -121,7 +128,7 @@ class FemStudy(_Strict):
         boundaries = {s.name for s in g.selections if s.kind == "boundaries"}
         used_domains = [m.domains for m in self.materials]
         if self.heat:
-            used_domains += list(self.heat.initial)
+            used_domains += [i.domains for i in self.heat.initial]
         used_boundaries = [b.boundary for b in self.heat.boundaries] if self.heat else []
         if self.mechanics:
             used_boundaries += [s.boundary for s in self.mechanics.supports]
@@ -201,7 +208,7 @@ def simulate_fem(study: FemStudy, mesh_timeout_s: float = 120.0) -> FemResult:
                     if b.h is not None
                 },
                 flux={b.boundary: _si(b.value, "W/m**2", b.boundary) for b in by_kind["flux"]},
-                initial={k: _si(v, "K", f"initial.{k}") for k, v in h.initial.items()},
+                initial={i.domains: _si(i.value, "K", f"initial.{i.domains}") for i in h.initial},
                 t_end=_si(h.horizon, "s", "horizon") if h.horizon else 0.0,
                 dt=_si(h.step, "s", "pas de temps") if h.step else 0.0,
                 probes=probes,

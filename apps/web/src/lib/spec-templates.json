@@ -1,5 +1,106 @@
 [
  {
+  "id": "granule",
+  "title": "Refroidissement d'un granulé de PE dans l'eau (D1)",
+  "description": "Conduction 1D dans une sphère : le cœur passe sous 60 °C (§5.4).",
+  "spec": {
+   "schema_version": 1,
+   "problem": {
+    "objective": "",
+    "targets": []
+   },
+   "assumptions": [],
+   "model": {
+    "kind": "heat1d",
+    "geometry": "sphere",
+    "size": {
+     "value": 1.5,
+     "unit": "mm",
+     "source": "illustrative",
+     "reference": ""
+    },
+    "conductivity": {
+     "value": 0.4,
+     "unit": "W/(m*K)",
+     "source": "illustrative",
+     "reference": ""
+    },
+    "density": {
+     "value": 950.0,
+     "unit": "kg/m**3",
+     "source": "illustrative",
+     "reference": ""
+    },
+    "heat_capacity": {
+     "value": 2000.0,
+     "unit": "J/(kg*K)",
+     "source": "illustrative",
+     "reference": ""
+    },
+    "initial_temperature": {
+     "value": 230.0,
+     "unit": "degC",
+     "source": "illustrative",
+     "reference": ""
+    },
+    "inner": {
+     "kind": "symmetry",
+     "temperature": null,
+     "flux": null,
+     "h": null,
+     "ambient": null
+    },
+    "outer": {
+     "kind": "convection",
+     "temperature": null,
+     "flux": null,
+     "h": {
+      "value": 500.0,
+      "unit": "W/(m**2*K)",
+      "source": "illustrative",
+      "reference": ""
+     },
+     "ambient": {
+      "value": 20.0,
+      "unit": "degC",
+      "source": "illustrative",
+      "reference": ""
+     }
+    },
+    "cells": 40,
+    "probes": [],
+    "threshold": {
+     "position": {
+      "value": 0.0,
+      "unit": "m",
+      "source": "illustrative",
+      "reference": ""
+     },
+     "value": {
+      "value": 60.0,
+      "unit": "degC",
+      "source": "illustrative",
+      "reference": ""
+     }
+    }
+   },
+   "parameters": {},
+   "initial_state": {},
+   "study": {
+    "horizon": {
+     "value": 40.0,
+     "unit": "s",
+     "source": "illustrative",
+     "reference": ""
+    },
+    "method": null,
+    "rtol": 1e-09,
+    "atol": 1e-09,
+    "n_points": 201
+   }
+  }
+ },
+ {
   "id": "cinetique",
   "title": "Cinétique : réactions consécutives A → B → C",
   "description": "Réseau de réactions en milieu homogène (cours §4.3).",
@@ -475,20 +576,26 @@
       }
      }
     ],
-    "initial": {
-     "polymere": {
-      "value": 230.0,
-      "unit": "degC",
-      "source": "illustrative",
-      "reference": ""
+    "initial": [
+     {
+      "domains": "polymere",
+      "value": {
+       "value": 230.0,
+       "unit": "degC",
+       "source": "illustrative",
+       "reference": ""
+      }
      },
-     "acier": {
-      "value": 50.0,
-      "unit": "degC",
-      "source": "illustrative",
-      "reference": ""
+     {
+      "domains": "acier",
+      "value": {
+       "value": 50.0,
+       "unit": "degC",
+       "source": "illustrative",
+       "reference": ""
+      }
      }
-    },
+    ],
     "horizon": {
      "value": 60.0,
      "unit": "s",
@@ -699,7 +806,7 @@
       }
      }
     ],
-    "initial": {},
+    "initial": [],
     "horizon": null,
     "step": null
    },

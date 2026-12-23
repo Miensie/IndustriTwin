@@ -49,7 +49,10 @@ def d5(t_water: float) -> FemStudy:
                 ],
                 # Comme le cours : les nœuds de l'interface partent à la température de l'acier
                 # (la sélection citée en dernier l'emporte). L'inverse ajoute 1,5 à 2,5 s.
-                "initial": {"polymere": q(230, "degC"), "acier": q(50, "degC")},
+                "initial": [
+                    {"domains": "polymere", "value": q(230, "degC")},
+                    {"domains": "acier", "value": q(50, "degC")},
+                ],
                 "horizon": q(60, "s"),
                 "step": q(0.25, "s"),
             },

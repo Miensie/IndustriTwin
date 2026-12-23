@@ -241,10 +241,11 @@ def build_mesh(geometry: Geometry, timeout_s: float = 120.0) -> Mesh:
         except subprocess.TimeoutExpired as e:
             raise MeshError(f"maillage interrompu après {timeout_s:g} s") from e
         if proc.returncode != 0:
+            # Message prévu (sortie standard), sinon la dernière ligne de l'erreur du processus :
+            # bibliothèque système absente, plantage du mailleur…
+            out = proc.stdout.strip() or proc.stderr.strip()
             raise MeshError(
-                proc.stdout.strip().splitlines()[-1]
-                if proc.stdout.strip()
-                else "le mailleur s'est arrêté sans message"
+                out.splitlines()[-1] if out else "le mailleur s'est arrêté sans message"
             )
         report = json.loads(proc.stdout)
         msh = meshio.read(out)
