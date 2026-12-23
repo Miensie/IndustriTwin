@@ -4,16 +4,19 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { api, useResource } from "@/lib/client";
+import { LanguageSwitch, useT } from "@/lib/i18n/client";
+import { msg } from "@/lib/i18n/core";
 import type { Me } from "@/lib/types";
 
 const NAV = [
-  { href: "/projets", label: "Projets" },
-  { href: "/bibliotheque", label: "Bibliothèque de modèles" },
+  { href: "/projets", label: msg("Projets") },
+  { href: "/bibliotheque", label: msg("Bibliothèque de modèles") },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const { t } = useT();
   const { data: me } = useResource<Me>("/me");
   const org = me?.memberships.find(
     (m) => m.organization_id === me.active_organization_id,
@@ -31,6 +34,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </span>
           )}
           {me && <span>{me.name}</span>}
+          <LanguageSwitch />
           <button
             type="button"
             className="min-h-9 rounded-md border border-border-input px-3"
@@ -41,13 +45,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               router.push("/connexion");
             }}
           >
-            Se déconnecter
+            {t("Se déconnecter")}
           </button>
         </div>
       </header>
       <div className="flex flex-1 flex-col md:flex-row">
         <nav
-          aria-label="Principale"
+          aria-label={t("Principale")}
           className="border-b border-border-subtle p-3 md:w-56 md:border-r md:border-b-0"
         >
           <ul className="flex gap-1 md:flex-col">
@@ -60,7 +64,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     aria-current={current ? "page" : undefined}
                     className={`block min-h-9 rounded-md px-3 py-2 ${current ? "bg-bg font-semibold text-primary" : "hover:bg-bg"}`}
                   >
-                    {item.label}
+                    {t(item.label)}
                   </Link>
                 </li>
               );

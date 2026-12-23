@@ -11,8 +11,9 @@ import {
   inputClass,
   useSubmit,
 } from "@/components/ui";
-import { SECTORS, api, fmtDate, useResource } from "@/lib/client";
+import { SECTORS, api, useResource } from "@/lib/client";
 import type { Project } from "@/lib/types";
+import { useT } from "@/lib/i18n/client";
 
 export default function ProjectsPage() {
   const router = useRouter();
@@ -22,17 +23,15 @@ export default function ProjectsPage() {
     reload,
   } = useResource<Project[]>("/projects");
   const { pending, error, run } = useSubmit();
+  const { t, fmtDate } = useT();
   return (
     <div className="flex max-w-5xl flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Projets</h1>
+      <h1 className="text-2xl font-semibold">{t("Projets")}</h1>
       <ErrorAlert error={loadError} />
       {projects === null && !loadError ? (
         <Loading />
       ) : projects && projects.length === 0 ? (
-        <p>
-          Aucun projet pour l&apos;instant. Créez votre premier projet
-          ci-dessous.
-        </p>
+        <p>{t("Aucun projet pour l'instant. Créez votre premier projet ci-dessous.")}</p>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
           {projects?.map((p) => (
@@ -47,14 +46,14 @@ export default function ProjectsPage() {
                 {p.name}
               </Link>
               <p className="text-text-muted">
-                {SECTORS[p.sector]} · modifié le {fmtDate(p.updated_at)}
+                {t(SECTORS[p.sector])} · {t("modifié le {date}", { date: fmtDate(p.updated_at) })}
               </p>
               {p.description && <p className="mt-1">{p.description}</p>}
             </li>
           ))}
         </ul>
       )}
-      <Panel title="Nouveau projet">
+      <Panel title={t("Nouveau projet")}>
         <form
           className="grid gap-4 sm:grid-cols-2"
           onSubmit={(e) => {
@@ -75,7 +74,7 @@ export default function ProjectsPage() {
           <div className="sm:col-span-2">
             <ErrorAlert error={error} />
           </div>
-          <Field label="Nom du projet">
+          <Field label={t("Nom du projet")}>
             {(p) => (
               <input
                 {...p}
@@ -86,7 +85,7 @@ export default function ProjectsPage() {
               />
             )}
           </Field>
-          <Field label="Secteur">
+          <Field label={t("Secteur")}>
             {(p) => (
               <select
                 {...p}
@@ -97,14 +96,14 @@ export default function ProjectsPage() {
               >
                 {Object.entries(SECTORS).map(([value, label]) => (
                   <option key={value} value={value}>
-                    {label}
+                    {t(label)}
                   </option>
                 ))}
               </select>
             )}
           </Field>
           <div className="sm:col-span-2">
-            <Field label="Description (facultative)">
+            <Field label={t("Description (facultative)")}>
               {(p) => (
                 <textarea
                   {...p}
@@ -118,7 +117,7 @@ export default function ProjectsPage() {
           </div>
           <div>
             <Button type="submit" disabled={pending}>
-              Créer le projet
+              {t("Créer le projet")}
             </Button>
           </div>
         </form>

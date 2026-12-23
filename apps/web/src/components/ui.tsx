@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { ApiError } from "@/lib/client";
+import { useT } from "@/lib/i18n/client";
+import { msg, pageLocale, translate } from "@/lib/i18n/core";
 import type { RunStatus } from "@/lib/types";
 
 export function Button({
@@ -127,8 +129,9 @@ export function Breadcrumb({
 }: {
   items: { label: string; href?: string }[];
 }) {
+  const { t } = useT();
   return (
-    <nav aria-label="Fil d'Ariane" className="mb-2 text-sm text-text-muted">
+    <nav aria-label={t("Fil d'Ariane")} className="mb-2 text-sm text-text-muted">
       <ol className="flex flex-wrap gap-1">
         {items.map((item, i) => (
           <li key={i} className="flex gap-1">
@@ -152,28 +155,30 @@ export function Breadcrumb({
 
 const STATUS: Record<RunStatus, { icon: string; label: string; tone: string }> =
   {
-    queued: { icon: "◷", label: "En file", tone: "text-text-muted" },
-    running: { icon: "↻", label: "En cours", tone: "text-accent" },
-    succeeded: { icon: "✓", label: "Réussi", tone: "text-success" },
-    failed: { icon: "✕", label: "Échec", tone: "text-danger" },
-    timeout: { icon: "⏱", label: "Délai dépassé", tone: "text-warning" },
+    queued: { icon: "◷", label: msg("En file"), tone: "text-text-muted" },
+    running: { icon: "↻", label: msg("En cours"), tone: "text-accent" },
+    succeeded: { icon: "✓", label: msg("Réussi"), tone: "text-success" },
+    failed: { icon: "✕", label: msg("Échec"), tone: "text-danger" },
+    timeout: { icon: "⏱", label: msg("Délai dépassé"), tone: "text-warning" },
   };
 
 /** État d'un run : toujours icône et libellé, la couleur n'est qu'un renfort. */
 export function RunStatusBadge({ status }: { status: RunStatus }) {
   const s = STATUS[status];
+  const { t } = useT();
   return (
     <span className={`inline-flex items-center gap-1 font-medium ${s.tone}`}>
       <span aria-hidden="true">{s.icon}</span>
-      {s.label}
+      {t(s.label)}
     </span>
   );
 }
 
-export function Loading({ label = "Chargement…" }: { label?: string }) {
+export function Loading({ label }: { label?: string }) {
+  const { t } = useT();
   return (
     <p role="status" className="text-text-muted">
-      {label}
+      {t(label ?? msg("Chargement…"))}
     </p>
   );
 }
@@ -184,6 +189,7 @@ export function PasswordInput({
   ...props
 }: ComponentProps<"input"> & { autoComplete: string }) {
   const [shown, setShown] = useState(false);
+  const { t } = useT();
   return (
     <div className="flex gap-2">
       <input
@@ -198,7 +204,7 @@ export function PasswordInput({
         aria-pressed={shown}
         onClick={() => setShown(!shown)}
       >
-        {shown ? "Masquer" : "Afficher"}
+        {shown ? t("Masquer") : t("Afficher")}
       </Button>
     </div>
   );
@@ -217,7 +223,7 @@ export function useSubmit() {
       setError(
         e instanceof ApiError
           ? e
-          : new ApiError(0, "Erreur inattendue. Réessayez."),
+          : new ApiError(0, translate(pageLocale(), "Erreur inattendue. Réessayez.")),
       );
     } finally {
       setPending(false);

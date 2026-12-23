@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { msg, pageLocale, translate, type Vars } from "@/lib/i18n/core";
 import type { RunDetail, Variable } from "@/lib/types";
+
+const tr = (fr: string, vars?: Vars) => translate(pageLocale(), fr, vars);
 
 /** Erreur de l'API, avec la liste des problèmes de saisie quand il y en a. */
 export class ApiError extends Error {
@@ -24,13 +27,13 @@ function toError(status: number, detail: Detail | undefined): ApiError {
   if (Array.isArray(detail))
     return new ApiError(
       status,
-      "Certains champs sont invalides.",
+      tr("Certains champs sont invalides."),
       detail.map((d) => d.msg),
     );
   if (detail) return new ApiError(status, detail.message, detail.problems);
   return new ApiError(
     status,
-    `Erreur inattendue du serveur (${status}). Réessayez.`,
+    tr("Erreur inattendue du serveur ({status}). Réessayez.", { status }),
   );
 }
 
@@ -47,13 +50,15 @@ export async function api<T = void>(
       headers: {
         "X-Requested-With": "industria",
         "Content-Type": "application/json",
+        // Messages de l'API dans la langue de la page.
+        "Accept-Language": pageLocale(),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
   } catch {
     throw new ApiError(
       0,
-      "Le serveur est injoignable. Vérifiez votre connexion et réessayez.",
+      tr("Le serveur est injoignable. Vérifiez votre connexion et réessayez."),
     );
   }
   if (response.status === 401 && !path.startsWith("/auth/")) {
@@ -102,21 +107,13 @@ export function useResource<T>(path: string | null) {
 }
 
 export const SECTORS: Record<string, string> = {
-  plastics: "Plasturgie",
-  pharma: "Pharmaceutique",
-  food: "Agroalimentaire",
-  brewing: "Brasserie et boissons",
-  chemical: "Chimie",
-  other: "Autre",
+  plastics: msg("Plasturgie"),
+  pharma: msg("Pharmaceutique"),
+  food: msg("Agroalimentaire"),
+  brewing: msg("Brasserie et boissons"),
+  chemical: msg("Chimie"),
+  other: msg("Autre"),
 };
-
-const number = new Intl.NumberFormat("fr-FR", { maximumSignificantDigits: 6 });
-export const fmt = (x: number) => number.format(x);
-export const fmtDate = (iso: string) =>
-  new Intl.DateTimeFormat("fr-FR", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(iso));
 
 /** Regroupe les variables par unité : une courbe par unité, jamais deux échelles sur un axe. */
 export function groupByUnit(states: Variable[]): Variable[][] {
@@ -127,8 +124,8 @@ export function groupByUnit(states: Variable[]): Variable[][] {
 }
 
 /** Écart signé avec flèche : la couleur n'est jamais seule à porter le sens (docs/05 §4.5). */
-export function delta(a: number, b: number): string {
-  if (a === b) return "= identique";
+export function delta(a: number, b: number, fmt: (x: number) => string): string {
+  if (a === b) return tr("= identique");
   const arrow = b > a ? "▲" : "▼";
   const sign = b > a ? "+" : "−";
   const abs = fmt(Math.abs(b - a));

@@ -2,7 +2,7 @@
 
 import * as echarts from "echarts";
 import { useEffect, useId, useRef, useState } from "react";
-import { fmt } from "@/lib/client";
+import { useT } from "@/lib/i18n/client";
 
 /** Une courbe ; chaque courbe a sa propre grille (runs d'horizons différents). */
 export type Line = { key: string; label: string; x: number[]; y: number[] };
@@ -29,6 +29,7 @@ export function RunChart({
   const id = useId();
   const container = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<string[]>(lines.map((l) => l.key));
+  const { t, fmt } = useT();
   const hours =
     !spatial && Math.max(...lines.map((l) => l.x[l.x.length - 1])) >= 7200;
   // Axe : temps (modèle dynamique) ou position le long de l'équipement (modèle stationnaire).
@@ -43,11 +44,21 @@ export function RunChart({
     const color = (name: string) => css.getPropertyValue(name).trim();
     const chart = echarts.init(el, undefined, { renderer: "svg" });
     chart.setOption({
-      // Description en français ; les valeurs détaillées sont dans le tableau relié par aria-describedby.
+      // Description dans la langue de la page ; les valeurs détaillées sont dans le tableau relié.
       aria: {
         enabled: true,
         label: {
-          description: `Graphique : ${title}, en ${unit}, en fonction ${spatial ? "de la position" : "du temps"} en ${tUnit}.`,
+          description: spatial
+            ? t("Graphique : {title}, en {unit}, en fonction de la position en {x}.", {
+                title,
+                unit,
+                x: tUnit,
+              })
+            : t("Graphique : {title}, en {unit}, en fonction du temps en {x}.", {
+                title,
+                unit,
+                x: tUnit,
+              }),
         },
       },
       animation: false,
@@ -102,7 +113,7 @@ export function RunChart({
       <figcaption className="font-semibold">{title}</figcaption>
       {lines.length > 1 && (
         <fieldset className="flex flex-wrap gap-4">
-          <legend className="sr-only">Courbes affichées</legend>
+          <legend className="sr-only">{t("Courbes affichées")}</legend>
           {lines.map((l) => (
             <label key={l.key} className="flex min-h-6 items-center gap-2">
               <input
@@ -124,13 +135,13 @@ export function RunChart({
       <div
         ref={container}
         role="img"
-        aria-label={`Graphique : ${title}`}
+        aria-label={t("Graphique : {title}", { title })}
         aria-describedby={`${id}-table`}
         className="h-80 w-full"
       />
       <details>
         <summary className="cursor-pointer">
-          Tableau des valeurs (échantillon de {rows.length} points)
+          {t("Tableau des valeurs (échantillon de {n} points)", { n: rows.length })}
         </summary>
         <div className="mt-2 max-h-96 overflow-auto">
           <table
@@ -138,7 +149,7 @@ export function RunChart({
             className="tabular w-full text-right text-sm"
           >
             <caption className="sr-only">
-              {title} : valeurs échantillonnées
+              {t("{title} : valeurs échantillonnées", { title })}
             </caption>
             <thead>
               <tr>

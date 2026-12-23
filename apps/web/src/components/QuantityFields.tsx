@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Equation } from "@/components/Equation";
 import { Field, inputClass } from "@/components/ui";
-import { fmt } from "@/lib/client";
+import { FRENCH, type Translator, useT } from "@/lib/i18n/client";
 import type { ValueSource, Variable } from "@/lib/types";
 
 export type Draft = Record<string, string>;
@@ -19,34 +19,42 @@ export const parse = (s: string) =>
 export function check(
   v: Variable,
   raw: string,
+  { t, fmt }: Translator = FRENCH,
 ): { error?: string; warning?: string } {
   const x = parse(raw);
   if (!Number.isFinite(x))
-    return { error: "Saisissez un nombre (par exemple 1200 ou 0,5)." };
+    return { error: t("Saisissez un nombre (par exemple 1200 ou 0,5).") };
   const [lo, hi] = v.bounds;
   if ((lo !== null && x < lo) || (hi !== null && x > hi))
     return {
-      error: `Valeur physiquement impossible : attendu entre ${fmt(lo ?? -Infinity)} et ${fmt(hi ?? Infinity)} ${v.unit}.`,
+      error: t("Valeur physiquement impossible : attendu entre {lo} et {hi} {unit}.", {
+        lo: fmt(lo ?? -Infinity),
+        hi: fmt(hi ?? Infinity),
+        unit: v.unit,
+      }),
     };
   if (v.valid_range && (x < v.valid_range[0] || x > v.valid_range[1]))
     return {
-      warning: `Hors du domaine validé [${fmt(v.valid_range[0])}, ${fmt(v.valid_range[1])}] ${v.unit} : le calcul reste possible, mais le résultat n'est pas garanti.`,
+      warning: t(
+        "Hors du domaine validé [{lo}, {hi}] {unit} : le calcul reste possible, mais le résultat n'est pas garanti.",
+        { lo: fmt(v.valid_range[0]), hi: fmt(v.valid_range[1]), unit: v.unit },
+      ),
     };
   return {};
 }
 
-function sourceHint(s: ValueSource): string {
+function sourceHint(s: ValueSource, { t }: Translator): string {
   switch (s.source) {
     case "illustrative":
-      return "Valeur par défaut illustrative : remplacez-la par la vôtre.";
+      return t("Valeur par défaut illustrative : remplacez-la par la vôtre.");
     case "user":
-      return "Source enregistrée : saisie utilisateur.";
+      return t("Source enregistrée : saisie utilisateur.");
     case "assumption":
-      return `Hypothèse : ${s.reference}`;
+      return t("Hypothèse : {ref}", { ref: s.reference });
     case "material_db":
-      return `Base de matériaux : ${s.reference}`;
+      return t("Base de matériaux : {ref}", { ref: s.reference });
     case "dataset":
-      return `Identifiée sur le jeu de données ${s.reference}`;
+      return t("Identifiée sur le jeu de données {ref}", { ref: s.reference });
   }
 }
 
@@ -70,11 +78,12 @@ export function QuantityFields({
   sources?: Record<string, ValueSource>;
 }) {
   const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const tr = useT();
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       {variables.map((v) => {
         const { error, warning } = touched[v.name]
-          ? check(v, draft[v.name] ?? "")
+          ? check(v, draft[v.name] ?? "", tr)
           : {};
         return (
           <Field
@@ -92,9 +101,9 @@ export function QuantityFields({
             hint={
               warning ??
               (sources?.[v.name]
-                ? sourceHint(sources[v.name])
+                ? sourceHint(sources[v.name], tr)
                 : v.illustrative_default
-                  ? "Valeur par défaut illustrative : remplacez-la par la vôtre."
+                  ? tr.t("Valeur par défaut illustrative : remplacez-la par la vôtre.")
                   : undefined)
             }
             error={error}

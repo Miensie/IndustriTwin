@@ -3,8 +3,9 @@
 import { useSearchParams } from "next/navigation";
 import { RunChart } from "@/components/RunChart";
 import { Breadcrumb, ErrorAlert, Loading, Panel } from "@/components/ui";
-import { axisValues, delta, fmt, groupByUnit, useResource } from "@/lib/client";
+import { axisValues, delta, groupByUnit, useResource } from "@/lib/client";
 import type { RunDetail, Variable } from "@/lib/types";
+import { useT } from "@/lib/i18n/client";
 
 type Row = { v: Variable; kind: string; a: number; b: number };
 
@@ -12,6 +13,7 @@ export default function ComparisonPage() {
   const params = useSearchParams();
   const a = useResource<RunDetail>(`/runs/${params.get("a")}`);
   const b = useResource<RunDetail>(`/runs/${params.get("b")}`);
+  const { t, fmt } = useT();
   const error = a.error ?? b.error;
   if (error) return <ErrorAlert error={error} />;
   if (!a.data || !b.data) return <Loading />;
@@ -20,8 +22,9 @@ export default function ComparisonPage() {
     return (
       <ErrorAlert
         error={{
-          message:
+          message: t(
             "Ces deux runs ne sont pas comparables : ils doivent avoir réussi et utiliser le même modèle.",
+          ),
         }}
       />
     );
@@ -51,20 +54,21 @@ export default function ComparisonPage() {
       <div>
         <Breadcrumb
           items={[
-            { label: "Projets", href: "/projets" },
+            { label: t("Projets"), href: "/projets" },
             { label: ra.study_name, href: `/etudes/${ra.study_id}` },
-            { label: "Comparaison" },
+            { label: t("Comparaison") },
           ]}
         />
         <h1 className="text-2xl font-semibold">
-          Comparaison : « {ra.scenario_name} » et « {rb.scenario_name} »
+          {t("Comparaison : « {a} » et « {b} »", { a: ra.scenario_name, b: rb.scenario_name })}
         </h1>
         <p className="text-text-muted">{model.title}</p>
       </div>
       {[ra, rb].some((r) => r.warnings.length > 0) && (
         <div role="note" className="rounded-md border border-warning p-3">
           <p className="font-semibold text-warning">
-            <span aria-hidden="true">⚠ </span>Avertissements de domaine
+            <span aria-hidden="true">⚠ </span>
+            {t("Avertissements de domaine")}
           </p>
           <ul className="list-disc pl-5">
             {[ra, rb].flatMap((r, i) =>
@@ -77,27 +81,32 @@ export default function ComparisonPage() {
           </ul>
         </div>
       )}
-      <Panel title="Ce qui change entre A et B">
+      <Panel title={t("Ce qui change entre A et B")}>
         {changed.length === 0 ? (
-          <p>Les deux runs utilisent exactement les mêmes entrées.</p>
+          <p>{t("Les deux runs utilisent exactement les mêmes entrées.")}</p>
         ) : (
           <DiffTable
-            caption="Entrées qui diffèrent"
+            caption={t("Entrées qui diffèrent")}
             rows={changed}
             nameA={nameA}
             nameB={nameB}
           />
         )}
         <p className="mt-2 text-text-muted">
-          {inputs.length - changed.length} autre(s) entrée(s) identique(s).
+          {t("{n} autre(s) entrée(s) identique(s).", { n: inputs.length - changed.length })}
           {!spatial &&
-            ` Horizon : ${fmt((ra.inputs.settings.horizon_s ?? 0) / 3600)} h et ${fmt((rb.inputs.settings.horizon_s ?? 0) / 3600)} h ; méthode : ${ra.inputs.settings.method} et ${rb.inputs.settings.method}.`}
+            t(" Horizon : {a} h et {b} h ; méthode : {ma} et {mb}.", {
+              a: fmt((ra.inputs.settings.horizon_s ?? 0) / 3600),
+              b: fmt((rb.inputs.settings.horizon_s ?? 0) / 3600),
+              ma: ra.inputs.settings.method ?? "",
+              mb: rb.inputs.settings.method ?? "",
+            })}
         </p>
       </Panel>
-      <Panel title="Effet sur les résultats">
+      <Panel title={t("Effet sur les résultats")}>
         <DiffTable
           caption={
-            spatial ? "Grandeurs calculées" : "Valeur en fin de simulation"
+            spatial ? t("Grandeurs calculées") : t("Valeur en fin de simulation")
           }
           rows={
             spatial
@@ -151,6 +160,7 @@ function DiffTable({
   nameA: string;
   nameB: string;
 }) {
+  const { t, fmt } = useT();
   return (
     <div className="overflow-x-auto">
       <table className="tabular w-full text-sm">
@@ -158,7 +168,7 @@ function DiffTable({
         <thead>
           <tr className="text-left">
             <th scope="col" className="px-2">
-              Grandeur
+              {t("Grandeur")}
             </th>
             <th scope="col" className="px-2 text-right">
               {nameA}
@@ -167,10 +177,10 @@ function DiffTable({
               {nameB}
             </th>
             <th scope="col" className="px-2 text-right">
-              Écart (B − A)
+              {t("Écart (B − A)")}
             </th>
             <th scope="col" className="px-2">
-              Unité
+              {t("Unité")}
             </th>
           </tr>
         </thead>
@@ -186,7 +196,7 @@ function DiffTable({
               </th>
               <td className="px-2 text-right">{fmt(a)}</td>
               <td className="px-2 text-right">{fmt(b)}</td>
-              <td className="px-2 text-right">{delta(a, b)}</td>
+              <td className="px-2 text-right">{delta(a, b, fmt)}</td>
               <td className="px-2 font-mono text-xs">{v.unit}</td>
             </tr>
           ))}

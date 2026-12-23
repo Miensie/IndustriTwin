@@ -9,17 +9,18 @@ import {
   useSubmit,
 } from "@/components/ui";
 import { api } from "@/lib/client";
+import { useT } from "@/lib/i18n/client";
 
 export default function ForgotPasswordPage() {
   const { pending, error, run } = useSubmit();
+  const { t } = useT();
   const [sent, setSent] = useState(false);
   return (
     <>
-      <h1 className="mb-6 text-2xl font-semibold">Mot de passe oublié</h1>
+      <h1 className="mb-6 text-2xl font-semibold">{t("Mot de passe oublié")}</h1>
       {sent ? (
         <p role="status">
-          Si un compte existe pour cette adresse, un lien de réinitialisation
-          vient d&apos;y être envoyé.
+          {t("Si un compte existe pour cette adresse, un lien de réinitialisation vient d'y être envoyé.")}
         </p>
       ) : (
         <form
@@ -37,7 +38,7 @@ export default function ForgotPasswordPage() {
           }}
         >
           <ErrorAlert error={error} />
-          <Field label="Adresse e-mail">
+          <Field label={t("Adresse e-mail")}>
             {(p) => (
               <input
                 {...p}
@@ -50,7 +51,7 @@ export default function ForgotPasswordPage() {
             )}
           </Field>
           <Button type="submit" disabled={pending}>
-            Recevoir un lien
+            {t("Recevoir un lien")}
           </Button>
         </form>
       )}

@@ -11,13 +11,15 @@ import {
   useSubmit,
 } from "@/components/ui";
 import { api } from "@/lib/client";
+import { useT } from "@/lib/i18n/client";
 
 export default function LoginPage() {
   const router = useRouter();
   const { pending, error, run } = useSubmit();
+  const { t } = useT();
   return (
     <>
-      <h1 className="mb-6 text-2xl font-semibold">Connexion</h1>
+      <h1 className="mb-6 text-2xl font-semibold">{t("Connexion")}</h1>
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
@@ -33,7 +35,7 @@ export default function LoginPage() {
         }}
       >
         <ErrorAlert error={error} />
-        <Field label="Adresse e-mail">
+        <Field label={t("Adresse e-mail")}>
           {(p) => (
             <input
               {...p}
@@ -45,7 +47,7 @@ export default function LoginPage() {
             />
           )}
         </Field>
-        <Field label="Mot de passe">
+        <Field label={t("Mot de passe")}>
           {(p) => (
             <PasswordInput
               {...p}
@@ -56,17 +58,17 @@ export default function LoginPage() {
           )}
         </Field>
         <Button type="submit" disabled={pending}>
-          {pending ? "Connexion…" : "Se connecter"}
+          {pending ? t("Connexion…") : t("Se connecter")}
         </Button>
       </form>
       <p className="mt-6 flex flex-col gap-2 text-sm">
         <Link className="text-primary underline" href="/mot-de-passe-oublie">
-          Mot de passe oublié ?
+          {t("Mot de passe oublié ?")}
         </Link>
         <span>
-          Pas encore de compte ?{" "}
+          {t("Pas encore de compte ?")}{" "}
           <Link className="text-primary underline" href="/inscription">
-            Créer un compte
+            {t("Créer un compte")}
           </Link>
         </span>
       </p>

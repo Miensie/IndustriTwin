@@ -11,19 +11,21 @@ import {
   useSubmit,
 } from "@/components/ui";
 import { api } from "@/lib/client";
+import { useT } from "@/lib/i18n/client";
 
 export default function ResetPasswordPage() {
   const token = useSearchParams().get("token") ?? "";
   const { pending, error, run } = useSubmit();
+  const { t } = useT();
   const [done, setDone] = useState(false);
   return (
     <>
-      <h1 className="mb-6 text-2xl font-semibold">Nouveau mot de passe</h1>
+      <h1 className="mb-6 text-2xl font-semibold">{t("Nouveau mot de passe")}</h1>
       {done ? (
         <p role="status">
-          Mot de passe modifié.{" "}
+          {t("Mot de passe modifié.")}{" "}
           <Link className="text-primary underline" href="/connexion">
-            Se connecter
+            {t("Se connecter")}
           </Link>
         </p>
       ) : (
@@ -42,7 +44,7 @@ export default function ResetPasswordPage() {
           }}
         >
           <ErrorAlert error={error} />
-          <Field label="Nouveau mot de passe" hint="12 caractères au minimum.">
+          <Field label={t("Nouveau mot de passe")} hint={t("12 caractères au minimum.")}>
             {(p) => (
               <PasswordInput
                 {...p}
@@ -55,7 +57,7 @@ export default function ResetPasswordPage() {
             )}
           </Field>
           <Button type="submit" disabled={pending || !token}>
-            Enregistrer
+            {t("Enregistrer")}
           </Button>
         </form>
       )}

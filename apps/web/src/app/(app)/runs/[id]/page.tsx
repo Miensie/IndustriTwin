@@ -15,25 +15,26 @@ import {
 } from "@/components/ui";
 import {
   axisValues,
-  fmt,
-  fmtDate,
   groupByUnit,
   useResource,
 } from "@/lib/client";
 import type { LibraryRun, RunDetail, StudyRun } from "@/lib/types";
 import { isLibraryRun } from "@/lib/types";
+import { useT } from "@/lib/i18n/client";
+import { msg } from "@/lib/i18n/core";
 
 // three.js n'est chargé que sur les pages qui affichent une vue 3D.
 const Exchanger3D = dynamic(() => import("@/components/Exchanger3D"), {
   ssr: false,
-  loading: () => <Loading label="Chargement de la vue 3D…" />,
+  loading: () => <Loading label={msg("Chargement de la vue 3D…")} />,
 });
 const FieldView = dynamic(() => import("@/components/FieldView"), {
   ssr: false,
-  loading: () => <Loading label="Chargement du champ…" />,
+  loading: () => <Loading label={msg("Chargement du champ…")} />,
 });
 
 export default function RunPage() {
+  const { t } = useT();
   const { id } = useParams<{ id: string }>();
   const { data: run, error, reload } = useResource<RunDetail>(`/runs/${id}`);
   const pending = run?.status === "queued" || run?.status === "running";
@@ -53,7 +54,8 @@ export default function RunPage() {
       {run.warnings.length > 0 && (
         <div role="note" className="rounded-md border border-warning p-3">
           <p className="font-semibold text-warning">
-            <span aria-hidden="true">⚠ </span>Avertissements de domaine
+            <span aria-hidden="true">⚠ </span>
+            {t("Avertissements de domaine")}
           </p>
           <ul className="list-disc pl-5">
             {run.warnings.map((w) => (
@@ -64,26 +66,26 @@ export default function RunPage() {
       )}
       {run.result && (
         <Panel
-          title="Résultats"
+          title={t("Résultats")}
           actions={
             <p className="flex gap-3 text-sm">
               <a
                 className="text-primary underline"
                 href={`/api/runs/${run.id}/export.csv`}
               >
-                CSV (virgule)
+                {t("CSV (virgule)")}
               </a>
               <a
                 className="text-primary underline"
                 href={`/api/runs/${run.id}/report.pdf`}
               >
-                Rapport PDF
+                {t("Rapport PDF")}
               </a>
               <a
                 className="text-primary underline"
                 href={`/api/runs/${run.id}/export.csv?sep=semicolon`}
               >
-                CSV (point-virgule, Excel)
+                {t("CSV (point-virgule, Excel)")}
               </a>
             </p>
           }
@@ -108,7 +110,7 @@ export default function RunPage() {
         </Panel>
       )}
       {run.result?.position_m && run.model_id === "counterflow-exchanger" && (
-        <Panel title="Vue 3D de l'échangeur">
+        <Panel title={t("Vue 3D de l'échangeur")}>
           <Exchanger3D
             x={run.result.position_m}
             hot={run.result.series.T_h}
@@ -117,16 +119,16 @@ export default function RunPage() {
         </Panel>
       )}
       {run.status === "succeeded" && <CompareWith run={run} />}
-      <Panel title="Traçabilité">
+      <Panel title={t("Traçabilité")}>
         <Tabs
-          label="Détails du run"
+          label={t("Détails du run")}
           tabs={[
-            { title: "Paramètres", content: <Inputs run={run} /> },
+            { title: t("Paramètres"), content: <Inputs run={run} /> },
             {
-              title: "Équations, hypothèses et limites",
+              title: t("Équations, hypothèses et limites"),
               content: <ModelSheet model={run.model} />,
             },
-            { title: "Journal du solveur", content: <SolverLog run={run} /> },
+            { title: t("Journal du solveur"), content: <SolverLog run={run} /> },
           ]}
         />
       </Panel>
@@ -135,20 +137,21 @@ export default function RunPage() {
 }
 
 function RunHeader({ run }: { run: LibraryRun }) {
+  const { t, fmtDate } = useT();
   return (
     <div>
       <Breadcrumb
         items={[
-          { label: "Projets", href: "/projets" },
+          { label: t("Projets"), href: "/projets" },
           { label: run.study_name, href: `/etudes/${run.study_id}` },
-          { label: `Scénario « ${run.scenario_name} »` },
+          { label: t("Scénario « {name} »", { name: run.scenario_name }) },
         ]}
       />
       <h1 className="text-2xl font-semibold">
-        Résultats du scénario « {run.scenario_name} »
+        {t("Résultats du scénario « {name} »", { name: run.scenario_name })}
       </h1>
       <p className="text-text-muted">
-        {run.model.title} · run du {fmtDate(run.queued_at)}
+        {run.model.title} · {t("run du {date}", { date: fmtDate(run.queued_at) })}
       </p>
     </div>
   );
@@ -160,6 +163,7 @@ function ConfidenceNote({
 }: {
   confidence: RunDetail["confidence"];
 }) {
+  const { t } = useT();
   const exploratory = confidence.level === "exploratory";
   return (
     <div
@@ -168,12 +172,12 @@ function ConfidenceNote({
     >
       <p className={`font-semibold ${exploratory ? "text-warning" : ""}`}>
         {exploratory && <span aria-hidden="true">⚠ </span>}
-        Statut de confiance : {confidence.label}
+        {t("Statut de confiance : {label}", { label: confidence.label })}
       </p>
       {confidence.reasons.length > 0 && (
         <details>
           <summary className="cursor-pointer">
-            Pourquoi ({confidence.reasons.length})
+            {t("Pourquoi ({n})", { n: confidence.reasons.length })}
           </summary>
           <ul className="list-disc pl-5">
             {confidence.reasons.map((r) => (
@@ -187,6 +191,7 @@ function ConfidenceNote({
 }
 
 function StatusBanner({ run }: { run: LibraryRun }) {
+  const { t, fmt } = useT();
   const r = run.solver_report;
   const failed = run.status === "failed" || run.status === "timeout";
   return (
@@ -197,55 +202,59 @@ function StatusBanner({ run }: { run: LibraryRun }) {
       <RunStatusBadge status={run.status} />
       {r && run.model.axis === "position" && (
         <span className="text-text-muted">
-          régime stationnaire · solution analytique
+          {t("régime stationnaire · solution analytique")}
         </span>
       )}
       {r && run.model.axis === "time" && (
         <span className="tabular text-text-muted">
-          méthode {r.method} · {r.steps} pas · {r.rhs_evaluations} évaluations
-          {run.cpu_seconds !== null &&
-            ` · ${run.cpu_seconds.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} s CPU`}
+          {t("méthode {m} · {steps} pas · {n} évaluations", {
+            m: r.method,
+            steps: r.steps,
+            n: r.rhs_evaluations,
+          })}
+          {run.cpu_seconds !== null && ` · ${fmt(run.cpu_seconds)} s CPU`}
         </span>
       )}
       {run.error && <span className="text-danger">{run.error}</span>}
       {(run.status === "queued" || run.status === "running") && (
-        <span className="text-text-muted">Mise à jour automatique…</span>
+        <span className="text-text-muted">{t("Mise à jour automatique…")}</span>
       )}
     </div>
   );
 }
 
 function Inputs({ run }: { run: LibraryRun }) {
+  const { t, fmt } = useT();
   const rows = [
     ...run.model.parameters.map((v) => ({
       v,
       x: run.inputs.parameters[v.name],
-      kind: "Paramètre",
+      kind: msg("Paramètre"),
     })),
     ...(run.model.axis === "position" ? [] : run.model.states).map((v) => ({
       v,
       x: run.inputs.initial_state[v.name],
-      kind: "Condition initiale",
+      kind: msg("Condition initiale"),
     })),
   ];
   const s = run.inputs.settings;
   return (
     <div className="flex flex-col gap-3 overflow-x-auto">
       <table className="tabular w-full text-sm">
-        <caption className="sr-only">Valeurs utilisées pour ce run</caption>
+        <caption className="sr-only">{t("Valeurs utilisées pour ce run")}</caption>
         <thead>
           <tr className="text-left">
             <th scope="col" className="px-2">
-              Grandeur
+              {t("Grandeur")}
             </th>
             <th scope="col" className="px-2">
-              Type
+              {t("Type")}
             </th>
             <th scope="col" className="px-2 text-right">
-              Valeur
+              {t("Valeur")}
             </th>
             <th scope="col" className="px-2">
-              Unité
+              {t("Unité")}
             </th>
           </tr>
         </thead>
@@ -259,7 +268,7 @@ function Inputs({ run }: { run: LibraryRun }) {
                 {v.description}{" "}
                 <span className="font-mono text-xs">({v.name})</span>
               </th>
-              <td className="px-2">{kind}</td>
+              <td className="px-2">{t(kind)}</td>
               <td className="px-2 text-right">{fmt(x)}</td>
               <td className="px-2 font-mono text-xs">{v.unit}</td>
             </tr>
@@ -268,50 +277,60 @@ function Inputs({ run }: { run: LibraryRun }) {
       </table>
       <p>
         {run.model.axis === "position"
-          ? `Régime stationnaire · profil calculé en ${s.n_points} points`
-          : `Horizon ${fmt((s.horizon_s ?? 0) / 3600)} h · méthode ${s.method} · tolérances relative ${s.rtol} et absolue ${s.atol} · ${s.n_points} points`}
+          ? t("Régime stationnaire · profil calculé en {n} points", { n: s.n_points })
+          : t(
+              "Horizon {h} h · méthode {m} · tolérances relative {rtol} et absolue {atol} · {n} points",
+              {
+                h: fmt((s.horizon_s ?? 0) / 3600),
+                m: s.method ?? "",
+                rtol: s.rtol,
+                atol: s.atol,
+                n: s.n_points,
+              },
+            )}
       </p>
     </div>
   );
 }
 
 function SolverLog({ run }: { run: LibraryRun }) {
+  const { t, fmtDate } = useT();
   const r = run.solver_report;
   return (
     <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-      <dt>Modèle</dt>
+      <dt>{t("Modèle")}</dt>
       <dd className="font-mono">
         {run.model_id} {run.model_version}
       </dd>
       <dt>sim-core</dt>
       <dd className="font-mono">{run.sim_core_version ?? "—"}</dd>
-      <dt>Empreinte</dt>
+      <dt>{t("Empreinte")}</dt>
       <dd className="font-mono break-all">{run.fingerprint ?? "—"}</dd>
       {r && (
         <>
-          <dt>Message du solveur</dt>
+          <dt>{t("Message du solveur")}</dt>
           <dd lang="en" className="font-mono">
             {r.message}
           </dd>
-          <dt>Évaluations du jacobien</dt>
+          <dt>{t("Évaluations du jacobien")}</dt>
           <dd className="tabular">{r.jacobian_evaluations}</dd>
           {r.isolation && (
             <>
-              <dt>Isolement du calcul</dt>
+              <dt>{t("Isolement du calcul")}</dt>
               <dd>
                 {r.isolation === "network_off"
-                  ? "Réseau coupé"
-                  : "Non isolé du réseau"}
+                  ? t("Réseau coupé")
+                  : t("Non isolé du réseau")}
               </dd>
             </>
           )}
         </>
       )}
-      <dt>Mis en file</dt>
+      <dt>{t("Mis en file")}</dt>
       <dd>{fmtDate(run.queued_at)}</dd>
       {run.finished_at && (
         <>
-          <dt>Terminé</dt>
+          <dt>{t("Terminé")}</dt>
           <dd>{fmtDate(run.finished_at)}</dd>
         </>
       )}
@@ -320,22 +339,22 @@ function SolverLog({ run }: { run: LibraryRun }) {
 }
 
 function CompareWith({ run }: { run: LibraryRun }) {
+  const { t, fmtDate } = useT();
   const { data } = useResource<StudyRun[]>(`/studies/${run.study_id}/runs`);
   const others =
     data?.filter((r) => r.status === "succeeded" && r.id !== run.id) ?? [];
   return (
-    <Panel title="Comparer avec un autre run">
+    <Panel title={t("Comparer avec un autre run")}>
       {others.length === 0 ? (
         <p>
-          Aucun autre run réussi sur cette étude. Créez un second scénario dans
-          le studio pour comparer.
+          {t("Aucun autre run réussi sur cette étude. Créez un second scénario dans le studio pour comparer.")}
         </p>
       ) : (
         // Formulaire GET natif : la comparaison s'ouvre même sans JavaScript.
         <form action="/comparaison" className="flex flex-wrap items-end gap-3">
           <input type="hidden" name="a" value={run.id} />
           <label className="flex flex-col gap-1">
-            <span className="text-sm font-medium">Run à comparer (B)</span>
+            <span className="text-sm font-medium">{t("Run à comparer (B)")}</span>
             <select
               name="b"
               className="min-h-9 rounded-md border border-border-input bg-surface px-3"
@@ -351,7 +370,7 @@ function CompareWith({ run }: { run: LibraryRun }) {
             type="submit"
             className="min-h-9 rounded-md bg-primary-bg px-4 font-medium text-on-primary"
           >
-            Comparer
+            {t("Comparer")}
           </button>
         </form>
       )}
@@ -360,11 +379,12 @@ function CompareWith({ run }: { run: LibraryRun }) {
 }
 
 function Outputs({ run }: { run: LibraryRun }) {
+  const { t, fmt } = useT();
   return (
     <div className="overflow-x-auto">
       <table className="tabular w-full text-sm">
         <caption className="mb-2 text-left font-medium">
-          Grandeurs calculées
+          {t("Grandeurs calculées")}
         </caption>
         <tbody>
           {run.model.outputs.map((v) => (
@@ -396,6 +416,7 @@ const OUTPUT_UNITS: Record<string, string> = {
 
 /** Séries d'une étude avancée : un graphique par unité (concentrations, températures…). */
 function AdvancedSeries({ result }: { result: NonNullable<RunDetail["result"]> }) {
+  const { t } = useT();
   const time = result.time_s ?? [];
   const byUnit = new Map<string, string[]>();
   for (const name of Object.keys(result.series).sort())
@@ -403,9 +424,9 @@ function AdvancedSeries({ result }: { result: NonNullable<RunDetail["result"]> }
   return (
     <>
       {[...byUnit].map(([unit, names]) => (
-        <Panel key={unit} title={`Évolution (${unit})`}>
+        <Panel key={unit} title={t("Évolution ({unit})", { unit })}>
           <RunChart
-            title={`Évolution des grandeurs en ${unit}`}
+            title={t("Évolution des grandeurs en {unit}", { unit })}
             unit={unit}
             lines={names.map((n) => ({ key: n, label: n, x: time, y: result.series[n] }))}
           />
@@ -417,16 +438,17 @@ function AdvancedSeries({ result }: { result: NonNullable<RunDetail["result"]> }
 
 /** Profil d'un champ 1D à l'instant choisi au curseur. */
 function Profile({ result }: { result: NonNullable<RunDetail["result"]> }) {
+  const { t, fmt } = useT();
   const id = useId();
   const time = result.time_s ?? [];
   const field = result.field_tx ?? [];
   const [i, setI] = useState(time.length - 1);
   const unit = Object.values(result.units)[0] ?? "";
   return (
-    <Panel title="Profil dans l'épaisseur">
+    <Panel title={t("Profil dans l'épaisseur")}>
       <div className="mb-3 flex max-w-md flex-col gap-1">
         <label htmlFor={`${id}-t`} className="text-sm font-medium">
-          Instant affiché : t = {fmt(time[i])} s
+          {t("Instant affiché : t = {t} s", { t: fmt(time[i]) })}
         </label>
         <input
           id={`${id}-t`}
@@ -439,7 +461,7 @@ function Profile({ result }: { result: NonNullable<RunDetail["result"]> }) {
       </div>
       <RunChart
         key={i}
-        title={`Profil à t = ${fmt(time[i])} s`}
+        title={t("Profil à t = {t} s", { t: fmt(time[i]) })}
         unit={unit}
         spatial
         lines={[{ key: "profil", label: `t = ${fmt(time[i])} s`, x: result.position_m ?? [], y: field[i] }]}
@@ -449,6 +471,7 @@ function Profile({ result }: { result: NonNullable<RunDetail["result"]> }) {
 }
 
 function AdvancedRun({ run }: { run: RunDetail }) {
+  const { t, fmt, fmtDate } = useT();
   const failed = run.status === "failed" || run.status === "timeout";
   const outputs = Object.entries(run.result?.outputs ?? {});
   return (
@@ -456,7 +479,7 @@ function AdvancedRun({ run }: { run: RunDetail }) {
       <div>
         <Breadcrumb
           items={[
-            { label: "Projets", href: "/projets" },
+            { label: t("Projets"), href: "/projets" },
             { label: run.study_name, href: `/etudes/${run.study_id}` },
             { label: run.scenario_name },
           ]}
@@ -465,8 +488,8 @@ function AdvancedRun({ run }: { run: RunDetail }) {
           {run.study_name} · {run.scenario_name}
         </h1>
         <p className="text-text-muted">
-          Étude avancée ({run.model_id.replace("spec:", "")}) · run du{" "}
-          {fmtDate(run.queued_at)}
+          {t("Étude avancée ({kind})", { kind: run.model_id.replace("spec:", "") })} ·{" "}
+          {t("run du {date}", { date: fmtDate(run.queued_at) })}
         </p>
       </div>
       <div
@@ -476,19 +499,19 @@ function AdvancedRun({ run }: { run: RunDetail }) {
         <RunStatusBadge status={run.status} />
         {run.error && <span className="text-danger">{run.error}</span>}
         {(run.status === "queued" || run.status === "running") && (
-          <span className="text-text-muted">Mise à jour automatique…</span>
+          <span className="text-text-muted">{t("Mise à jour automatique…")}</span>
         )}
       </div>
       <ConfidenceNote confidence={run.confidence} />
       {outputs.length > 0 && (
-        <Panel title="Grandeurs calculées (unités SI)">
+        <Panel title={t("Grandeurs calculées (unités SI)")}>
           <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
             {outputs.map(([name, value]) => (
               <Fragment key={name}>
                 <dt className="font-mono">{name}</dt>
                 <dd className="tabular">
                   {value === null
-                    ? "jamais atteint"
+                    ? t("jamais atteint")
                     : `${fmt(value)} ${OUTPUT_UNITS[name] ?? ""}`}
                 </dd>
               </Fragment>
@@ -497,7 +520,7 @@ function AdvancedRun({ run }: { run: RunDetail }) {
         </Panel>
       )}
       {run.result?.field && (
-        <Panel title="Champ">
+        <Panel title={t("Champ")}>
           <FieldView field={run.result.field} at={run.result.time_s?.at(-1)} />
         </Panel>
       )}
@@ -507,7 +530,7 @@ function AdvancedRun({ run }: { run: RunDetail }) {
       )}
       {run.result && Object.keys(run.result.series).length > 0 && (
         <a className="underline" href={`/api/runs/${run.id}/export.csv`}>
-          Télécharger les séries (CSV)
+          {t("Télécharger les séries (CSV)")}
         </a>
       )}
     </div>

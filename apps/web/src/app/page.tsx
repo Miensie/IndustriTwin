@@ -2,13 +2,16 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { getHealth } from "@/lib/api";
+import { getT } from "@/lib/i18n/server";
 
 async function ApiStatus() {
   const health = await getHealth();
+  const t = await getT();
   if (!health) {
     return (
       <p className="text-danger">
-        <span aria-hidden="true">✕ </span>API injoignable. Lancez-la avec{" "}
+        <span aria-hidden="true">✕ </span>
+        {t("API injoignable. Lancez-la avec")}{" "}
         <code className="font-mono">uv run uvicorn industria_api.main:app</code>
         .
       </p>
@@ -16,13 +19,15 @@ async function ApiStatus() {
   }
   return (
     <p className="text-success">
-      <span aria-hidden="true">✓ </span>API opérationnelle · sim-core{" "}
+      <span aria-hidden="true">✓ </span>
+      {t("API opérationnelle")} · sim-core{" "}
       <span className="font-mono">{health.sim_core_version}</span>
     </p>
   );
 }
 
-export default function Home() {
+export default async function Home() {
+  const t = await getT();
   return (
     <main
       id="contenu"
@@ -35,22 +40,22 @@ export default function Home() {
           href="/connexion"
           className="rounded-md bg-primary-bg px-4 py-2 font-medium text-on-primary"
         >
-          Se connecter
+          {t("Se connecter")}
         </Link>
         <Link
           href="/inscription"
           className="rounded-md border border-border-input px-4 py-2 font-medium"
         >
-          Créer un compte
+          {t("Créer un compte")}
         </Link>
       </p>
       <section aria-labelledby="etat" className="rounded-[10px] bg-surface p-4">
         <h2 id="etat" className="mb-2 text-base font-medium">
-          État de la plateforme
+          {t("État de la plateforme")}
         </h2>
         <div role="status">
           <Suspense
-            fallback={<p className="text-text-muted">Vérification de l’API…</p>}
+            fallback={<p className="text-text-muted">{t("Vérification de l’API…")}</p>}
           >
             <ApiStatus />
           </Suspense>

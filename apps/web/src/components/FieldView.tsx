@@ -7,7 +7,8 @@ import { Canvas } from "@react-three/fiber";
 import { useEffect, useId, useMemo, useState } from "react";
 import * as THREE from "three";
 import { colorAt, Controls, VIRIDIS } from "@/components/Exchanger3D";
-import { fmt } from "@/lib/client";
+import { useT } from "@/lib/i18n/client";
+import { msg } from "@/lib/i18n/core";
 
 export type Field = {
   points: number[][];
@@ -19,9 +20,9 @@ export type Field = {
 
 // Affichage dans les unités du métier ; le résultat stocké reste en SI.
 const DISPLAY: Record<string, { label: string; unit: string; conv: (v: number) => number }> = {
-  T: { label: "Température", unit: "°C", conv: (v) => v - 273.15 },
-  u: { label: "Déplacement (norme)", unit: "mm", conv: (v) => v * 1e3 },
-  von_mises: { label: "Contrainte de von Mises", unit: "MPa", conv: (v) => v / 1e6 },
+  T: { label: msg("Température"), unit: "°C", conv: (v) => v - 273.15 },
+  u: { label: msg("Déplacement (norme)"), unit: "mm", conv: (v) => v * 1e3 },
+  von_mises: { label: msg("Contrainte de von Mises"), unit: "MPa", conv: (v) => v / 1e6 },
 };
 
 const norm = (v: number[]) => Math.hypot(...v);
@@ -99,6 +100,7 @@ function Surface({
 
 export default function FieldView({ field, at }: { field: Field; at?: number }) {
   const id = useId();
+  const { t, fmt } = useT();
   const dim = field.points[0].length;
   const names = [...Object.keys(field.point_data), ...Object.keys(field.cell_data)];
   const [name, setName] = useState(names[0]);
@@ -123,14 +125,22 @@ export default function FieldView({ field, at }: { field: Field; at?: number }) 
   );
   const uMax = u ? Math.max(...u.map(norm)) : 0;
   const factor = deformed && uMax > 0 ? (0.1 * size) / uMax : 0;
+  const vars = {
+    label: t(d.label),
+    n: field.cells.length,
+    lo: fmt(scale.lo),
+    hi: fmt(scale.hi),
+    unit: d.unit,
+  };
   const summary =
-    `Champ « ${d.label} » sur ${field.cells.length} éléments ${dim === 2 ? "triangulaires" : "tétraédriques"}, ` +
-    `de ${fmt(scale.lo)} à ${fmt(scale.hi)} ${d.unit}.`;
+    dim === 2
+      ? t("Champ « {label} » sur {n} éléments triangulaires, de {lo} à {hi} {unit}.", vars)
+      : t("Champ « {label} » sur {n} éléments tétraédriques, de {lo} à {hi} {unit}.", vars);
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end gap-4">
         <div className="flex flex-col text-sm">
-          <label htmlFor={`${id}-f`}>Grandeur affichée</label>
+          <label htmlFor={`${id}-f`}>{t("Grandeur affichée")}</label>
           <select
             id={`${id}-f`}
             className="min-h-9 rounded-md border border-border-input bg-surface px-3 py-2 text-sm"
@@ -139,7 +149,7 @@ export default function FieldView({ field, at }: { field: Field; at?: number }) 
           >
             {names.map((n) => (
               <option key={n} value={n}>
-                {DISPLAY[n]?.label ?? n}
+                {DISPLAY[n] ? t(DISPLAY[n].label) : n}
               </option>
             ))}
           </select>
@@ -147,7 +157,7 @@ export default function FieldView({ field, at }: { field: Field; at?: number }) 
         {u && (
           <label className="flex min-h-9 items-center gap-2 text-sm">
             <input type="checkbox" checked={deformed} onChange={(e) => setDeformed(e.target.checked)} />
-            Déformée amplifiée
+            {t("Déformée amplifiée")}
             {factor > 0 && <span className="text-text-muted">(× {fmt(factor)})</span>}
           </label>
         )}
@@ -162,7 +172,7 @@ export default function FieldView({ field, at }: { field: Field; at?: number }) 
           camera={{ position: dim === 2 ? [0, 0, 1.6] : [0.6, -0.8, 0.6], fov: 40, up: [0, 0, 1] }}
           fallback={
             <p className="p-4">
-              La vue du champ n&apos;est pas disponible dans ce navigateur (WebGL désactivé).{" "}
+              {t("La vue du champ n'est pas disponible dans ce navigateur (WebGL désactivé).")}{" "}
               {summary}
             </p>
           }
@@ -173,8 +183,9 @@ export default function FieldView({ field, at }: { field: Field; at?: number }) 
       </div>
       <div>
         <p className="mb-1 text-sm">
-          {d.label} ({d.unit}){at !== undefined && ` à la fin du calcul, t = ${fmt(at)} s`}
-          {dim === 3 && " · faites glisser la vue pour la tourner"}
+          {t(d.label)} ({d.unit})
+          {at !== undefined && t(" à la fin du calcul, t = {t} s", { t: fmt(at) })}
+          {dim === 3 && t(" · faites glisser la vue pour la tourner")}
         </p>
         <div
           aria-hidden="true"
@@ -183,10 +194,10 @@ export default function FieldView({ field, at }: { field: Field; at?: number }) 
         />
         <p className="tabular flex max-w-md justify-between text-sm">
           <span>
-            {fmt(scale.lo)} {d.unit} (violet)
+            {t("{v} {unit} (violet)", { v: fmt(scale.lo), unit: d.unit })}
           </span>
           <span>
-            {fmt(scale.hi)} {d.unit} (jaune)
+            {t("{v} {unit} (jaune)", { v: fmt(scale.hi), unit: d.unit })}
           </span>
         </p>
       </div>

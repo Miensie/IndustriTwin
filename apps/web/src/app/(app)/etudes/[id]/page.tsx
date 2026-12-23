@@ -23,7 +23,7 @@ import {
   inputClass,
   useSubmit,
 } from "@/components/ui";
-import { api, fmt, fmtDate, useResource } from "@/lib/client";
+import { api, useResource } from "@/lib/client";
 import type {
   Project,
   RunSummary,
@@ -33,71 +33,70 @@ import type {
   Version,
 } from "@/lib/types";
 import { isLibraryStudy } from "@/lib/types";
+import { useT } from "@/lib/i18n/client";
 
 const METHODS = ["RK45", "DOP853", "BDF", "Radau", "LSODA"];
 
 export default function StudioPage() {
   const { id } = useParams<{ id: string }>();
   const study = useResource<StudyDetail>(`/studies/${id}`);
+  const { t, fmtDate } = useT();
   const scenarios = useResource<Scenario[]>(`/studies/${id}/scenarios`);
   const { data: project } = useResource<Project>(
     study.data ? `/projects/${study.data.project_id}` : null,
   );
   if (study.error) return <ErrorAlert error={study.error} />;
   if (!study.data || !scenarios.data) return <Loading />;
-  const t = study.data;
-  const latest = t.latest_version;
-  if (!isLibraryStudy(t))
+  const st = study.data;
+  const latest = st.latest_version;
+  if (!isLibraryStudy(st))
     // key : l'éditeur repart de la version enregistrée.
-    return <AdvancedStudy key={t.latest_version.id} study={t} onSaved={study.reload} />;
+    return <AdvancedStudy key={st.latest_version.id} study={st} onSaved={study.reload} />;
   return (
     <div className="flex flex-col gap-6">
       <div>
         <Breadcrumb
           items={[
-            { label: "Projets", href: "/projets" },
+            { label: t("Projets"), href: "/projets" },
             {
-              label: project?.name ?? "Projet",
-              href: `/projets/${t.project_id}`,
+              label: project?.name ?? t("Projet"),
+              href: `/projets/${st.project_id}`,
             },
-            { label: `${t.name} · version ${latest.number}` },
+            { label: `${st.name} · version ${latest.number}` },
           ]}
         />
-        <h1 className="text-2xl font-semibold">{t.name}</h1>
+        <h1 className="text-2xl font-semibold">{st.name}</h1>
         <p className="text-text-muted">
-          {t.model.title} · version {latest.number} du{" "}
-          {fmtDate(latest.created_at)}
+          {st.model.title} ·{" "}
+          {t("version {n} du {date}", { n: latest.number, date: fmtDate(latest.created_at) })}
           {latest.comment && ` · « ${latest.comment} »`}
         </p>
       </div>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="flex flex-col gap-6">
           {/* key : le formulaire repart des valeurs de la nouvelle version après enregistrement. */}
-          <VersionForm key={latest.id} study={t} onSaved={study.reload} />
+          <VersionForm key={latest.id} study={st} onSaved={study.reload} />
           <ScenarioForm
             key={`s-${latest.id}`}
-            study={t}
+            study={st}
             version={latest}
             onCreated={scenarios.reload}
           />
-          <Panel title="Scénarios et runs">
+          <Panel title={t("Scénarios et runs")}>
             {scenarios.data.length === 0 ? (
-              <p>
-                Aucun scénario. Créez-en un ci-dessus pour lancer une
-                simulation.
-              </p>
+              <p>{t("Aucun scénario. Créez-en un ci-dessus pour lancer une simulation.")}</p>
             ) : (
               <ul className="flex flex-col gap-4">
                 {scenarios.data.map((s) => (
-                  <ScenarioItem key={s.id} scenario={s} versions={t.versions} />
+                  <ScenarioItem key={s.id} scenario={s} versions={st.versions} />
                 ))}
               </ul>
             )}
           </Panel>
         </div>
-        <aside aria-label="Fiche du modèle" className="flex flex-col gap-6">
-          <Panel title="Fiche du modèle">
-            <ModelSheet model={t.model} />
+        <aside aria-label={t("Fiche du modèle")} className="flex flex-col gap-6">
+          <Panel title={t("Fiche du modèle")}>
+            <ModelSheet model={st.model} />
           </Panel>
         </aside>
       </div>
@@ -117,13 +116,14 @@ function VersionForm({
   const [state, setState] = useState<Draft>(toDraft(v.initial_state));
   const [comment, setComment] = useState("");
   const { pending, error, run } = useSubmit();
+  const { t } = useT();
   // Un modèle stationnaire n'a pas de conditions initiales.
   const timeBased = study.model.axis === "time";
   const valid =
     draftIsValid(study.model.parameters, params) &&
     (!timeBased || draftIsValid(study.model.states, state));
   return (
-    <Panel title={`Paramètres (version ${v.number})`}>
+    <Panel title={t("Paramètres (version {n})", { n: v.number })}>
       <form
         className="flex flex-col gap-5"
         onSubmit={(e) => {
@@ -150,7 +150,7 @@ function VersionForm({
         />
         {timeBased && (
           <fieldset className="flex flex-col gap-3">
-            <legend className="mb-2 font-semibold">Conditions initiales</legend>
+            <legend className="mb-2 font-semibold">{t("Conditions initiales")}</legend>
             <QuantityFields
               variables={study.model.states}
               draft={state}
@@ -160,8 +160,8 @@ function VersionForm({
           </fieldset>
         )}
         <Field
-          label="Commentaire de version (facultatif)"
-          hint="Ce qui change et pourquoi : il apparaîtra dans l'historique."
+          label={t("Commentaire de version (facultatif)")}
+          hint={t("Ce qui change et pourquoi : il apparaîtra dans l'historique.")}
         >
           {(p) => (
             <input
@@ -175,7 +175,7 @@ function VersionForm({
         </Field>
         <div>
           <Button type="submit" disabled={pending || !valid}>
-            Enregistrer la version {v.number + 1}
+            {t("Enregistrer la version {n}", { n: v.number + 1 })}
           </Button>
         </div>
       </form>
@@ -193,8 +193,9 @@ function ScenarioForm({
   onCreated: () => Promise<void>;
 }) {
   const router = useRouter();
+  const { t } = useT();
   const [params, setParams] = useState<Draft>(toDraft(version.parameters));
-  const [name, setName] = useState("Référence");
+  const [name, setName] = useState(t("Référence"));
   const [horizonH, setHorizonH] = useState(
     String(study.model.default_horizon_s / 3600),
   );
@@ -206,7 +207,7 @@ function ScenarioForm({
     draftIsValid(study.model.parameters, params) &&
     (!timeBased || Number(horizonH.replace(",", ".")) > 0);
   return (
-    <Panel title={`Nouveau scénario sur la version ${version.number}`}>
+    <Panel title={t("Nouveau scénario sur la version {n}", { n: version.number })}>
       <form
         className="flex flex-col gap-5"
         onSubmit={(e) => {
@@ -245,7 +246,7 @@ function ScenarioForm({
       >
         <ErrorAlert error={error} />
         <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Nom du scénario">
+          <Field label={t("Nom du scénario")}>
             {(p) => (
               <input
                 {...p}
@@ -259,7 +260,7 @@ function ScenarioForm({
           </Field>
           {timeBased && (
             <>
-              <Field label="Horizon (h)">
+              <Field label={t("Horizon (h)")}>
                 {(p) => (
                   <input
                     {...p}
@@ -272,8 +273,8 @@ function ScenarioForm({
                 )}
               </Field>
               <Field
-                label="Méthode d'intégration"
-                hint={`Par défaut pour ce modèle : ${study.model.default_method}.`}
+                label={t("Méthode d'intégration")}
+                hint={t("Par défaut pour ce modèle : {m}.", { m: study.model.default_method })}
               >
                 {(p) => (
                   <select
@@ -293,7 +294,7 @@ function ScenarioForm({
         </div>
         <details>
           <summary className="cursor-pointer font-medium">
-            Modifier des paramètres pour ce scénario
+            {t("Modifier des paramètres pour ce scénario")}
           </summary>
           <div className="mt-4">
             <QuantityFields
@@ -305,7 +306,7 @@ function ScenarioForm({
         </details>
         <div>
           <Button type="submit" disabled={pending || !valid}>
-            <span aria-hidden="true">▶</span> Créer et simuler
+            <span aria-hidden="true">▶</span> {t("Créer et simuler")}
           </Button>
         </div>
       </form>
@@ -321,6 +322,7 @@ function ScenarioItem({
   versions: Version[];
 }) {
   const router = useRouter();
+  const { t, fmt, fmtDate } = useT();
   const runs = useResource<RunSummary[]>(`/scenarios/${scenario.id}/runs`);
   const { pending, error, run } = useSubmit();
   const number = versions.find(
@@ -333,9 +335,9 @@ function ScenarioItem({
         <div>
           <h3 className="font-semibold">{scenario.name}</h3>
           <p className="text-text-muted">
-            Version {number} ·{" "}
+            {t("Version {n}", { n: number ?? "" })} ·{" "}
             {changes.length === 0
-              ? "paramètres de la version"
+              ? t("paramètres de la version")
               : changes.map(([k, x]) => `${k} = ${fmt(x)}`).join(", ")}
           </p>
         </div>
@@ -352,7 +354,7 @@ function ScenarioItem({
             })
           }
         >
-          <span aria-hidden="true">▶</span> Relancer
+          <span aria-hidden="true">▶</span> {t("Relancer")}
         </Button>
       </div>
       <ErrorAlert error={error} />
@@ -362,7 +364,7 @@ function ScenarioItem({
             <li key={r.id} className="flex flex-wrap gap-3">
               <RunStatusBadge status={r.status} />
               <Link href={`/runs/${r.id}`} className="text-primary underline">
-                Run du {fmtDate(r.queued_at)}
+                {t("Run du {date}", { date: fmtDate(r.queued_at) })}
               </Link>
             </li>
           ))}
@@ -382,6 +384,7 @@ function AdvancedStudy({
   onSaved: () => void;
 }) {
   const router = useRouter();
+  const { t, fmtDate } = useT();
   const latest = study.latest_version;
   const saved = JSON.stringify(latest.spec);
   const [draft, setDraft] = useState(latest.spec as Record<string, never>);
@@ -393,24 +396,24 @@ function AdvancedStudy({
       <div>
         <Breadcrumb
           items={[
-            { label: "Projets", href: "/projets" },
-            { label: "Projet", href: `/projets/${study.project_id}` },
+            { label: t("Projets"), href: "/projets" },
+            { label: t("Projet"), href: `/projets/${study.project_id}` },
             { label: `${study.name} · version ${latest.number}` },
           ]}
         />
         <h1 className="text-2xl font-semibold">{study.name}</h1>
         <p className="text-text-muted">
-          Étude avancée ({study.model_id.replace("spec:", "")}) · version{" "}
-          {latest.number} du {fmtDate(latest.created_at)}
+          {t("Étude avancée ({kind})", { kind: study.model_id.replace("spec:", "") })} ·{" "}
+          {t("version {n} du {date}", { n: latest.number, date: fmtDate(latest.created_at) })}
           {latest.comment && ` · « ${latest.comment} »`}
         </p>
       </div>
       <ErrorAlert error={error} />
-      <Panel title="Modèle">
+      <Panel title={t("Modèle")}>
         <SpecEditor spec={draft} onChange={(s) => setDraft(s as Record<string, never>)} />
       </Panel>
       <div className="flex flex-wrap items-end gap-3">
-        <Field label="Commentaire de version">
+        <Field label={t("Commentaire de version")}>
           {(p) => (
             <input
               {...p}
@@ -434,12 +437,12 @@ function AdvancedStudy({
             })
           }
         >
-          Enregistrer la version {latest.number + 1}
+          {t("Enregistrer la version {n}", { n: latest.number + 1 })}
         </Button>
         <Button
           variant="secondary"
           disabled={dirty || pending}
-          title={dirty ? "Enregistrez d'abord vos modifications" : undefined}
+          title={dirty ? t("Enregistrez d'abord vos modifications") : undefined}
           onClick={() =>
             void run(async () => {
               const s = await api<Scenario>(
@@ -453,11 +456,11 @@ function AdvancedStudy({
             })
           }
         >
-          Lancer le calcul
+          {t("Lancer le calcul")}
         </Button>
         {dirty && (
           <p className="text-sm text-text-muted" role="status">
-            Modifications non enregistrées.
+            {t("Modifications non enregistrées.")}
           </p>
         )}
       </div>

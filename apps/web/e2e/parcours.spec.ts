@@ -241,4 +241,21 @@ test("parcours complet : compte, étude, deux scénarios, comparaison, exports",
   await page.getByRole("button", { name: "Lancer le calcul" }).click();
   await waitForRun(page);
   await expect(page.getByText(/^4,41[56]\d* s$/)).toBeVisible();
+
+  // Anglais : bascule depuis l'en-tête, la page se recharge dans la langue choisie.
+  await page.getByRole("button", { name: "English" }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page.getByText(/^4\.41[56]\d* s$/)).toBeVisible(); // point décimal
+  await expect(
+    page.getByText("Computed quantities (SI units)").locator("visible=true"),
+  ).toBeVisible();
+  await expectAccessible(page, "run en anglais");
+  await page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Projects" })
+    .click();
+  await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
+  await expectAccessible(page, "projets en anglais");
+  await page.getByRole("button", { name: "Français" }).click();
+  await expect(page.getByRole("heading", { name: "Projets", level: 1 })).toBeVisible();
 });

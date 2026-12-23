@@ -4,7 +4,7 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useId, useMemo, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { fmt } from "@/lib/client";
+import { useT } from "@/lib/i18n/client";
 
 // Proportions schématiques : la scène n'est pas à l'échelle de l'équipement.
 const LENGTH = 6;
@@ -126,18 +126,29 @@ export default function Exchanger3D({
     [hot, cold],
   );
   const f = n > 1 ? index / (n - 1) : 0;
-  const at = `x = ${fmt(x[index])} m : fluide chaud ${fmt(hot[index])} K, fluide froid ${fmt(cold[index])} K`;
+  const { t, fmt } = useT();
+  const at = t("x = {x} m : fluide chaud {hot} K, fluide froid {cold} K", {
+    x: fmt(x[index]),
+    hot: fmt(hot[index]),
+    cold: fmt(cold[index]),
+  });
   const summary =
-    `Vue 3D schématique de l'échangeur contre-courant, longueur ${fmt(x[n - 1])} m. ` +
-    `Le fluide chaud (tube central) entre à gauche à ${fmt(hot[0])} K et sort à droite à ${fmt(hot[n - 1])} K ; ` +
-    `le fluide froid (enveloppe) entre à droite à ${fmt(cold[n - 1])} K et sort à gauche à ${fmt(cold[0])} K.`;
+    t(
+      "Vue 3D schématique de l'échangeur contre-courant, longueur {L} m. Le fluide chaud (tube central) entre à gauche à {hotIn} K et sort à droite à {hotOut} K ; le fluide froid (enveloppe) entre à droite à {coldIn} K et sort à gauche à {coldOut} K.",
+      {
+        L: fmt(x[n - 1]),
+        hotIn: fmt(hot[0]),
+        hotOut: fmt(hot[n - 1]),
+        coldIn: fmt(cold[n - 1]),
+        coldOut: fmt(cold[0]),
+      },
+    );
   return (
     <div className="flex flex-col gap-4">
       <p className="text-text-muted">
-        Représentation schématique, proportions non à l&apos;échelle : tube
-        central = fluide chaud, enveloppe = fluide froid. Les couleurs suivent
-        le profil calculé. Contre-courant : le chaud entre à gauche (x = 0), le
-        froid à droite (x = L). Faites glisser la vue pour la tourner.
+        {t(
+          "Représentation schématique, proportions non à l'échelle : tube central = fluide chaud, enveloppe = fluide froid. Les couleurs suivent le profil calculé. Contre-courant : le chaud entre à gauche (x = 0), le froid à droite (x = L). Faites glisser la vue pour la tourner.",
+        )}
       </p>
       <div
         role="img"
@@ -149,9 +160,9 @@ export default function Exchanger3D({
           camera={{ position: [0, 2.4, 7.5], fov: 40 }}
           fallback={
             <p className="p-4">
-              La vue 3D n&apos;est pas disponible dans ce navigateur (WebGL
-              désactivé). Le profil reste lisible dans le graphique et son
-              tableau ci-dessus.
+              {t(
+                "La vue 3D n'est pas disponible dans ce navigateur (WebGL désactivé). Le profil reste lisible dans le graphique et son tableau ci-dessus.",
+              )}
             </p>
           }
         >
@@ -181,7 +192,7 @@ export default function Exchanger3D({
       </div>
       <div>
         <p className="mb-1 text-sm">
-          Échelle de couleur (commune aux deux fluides)
+          {t("Échelle de couleur (commune aux deux fluides)")}
         </p>
         <div
           aria-hidden="true"
@@ -191,13 +202,13 @@ export default function Exchanger3D({
           }}
         />
         <p className="tabular flex max-w-md justify-between text-sm">
-          <span>{fmt(scale.lo)} K (violet)</span>
-          <span>{fmt(scale.hi)} K (jaune)</span>
+          <span>{t("{v} K (violet)", { v: fmt(scale.lo) })}</span>
+          <span>{t("{v} K (jaune)", { v: fmt(scale.hi) })}</span>
         </p>
       </div>
       <div className="flex max-w-md flex-col gap-1">
         <label htmlFor={`${id}-x`} className="text-sm font-medium">
-          Position le long de l&apos;échangeur
+          {t("Position le long de l'échangeur")}
         </label>
         <input
           id={`${id}-x`}
