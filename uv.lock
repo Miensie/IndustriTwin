@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.14.*"
 
 [manifest]
@@ -591,7 +591,7 @@ requires-dist = [
     { name = "email-validator", specifier = ">=2.2" },
     { name = "engine-fem", editable = "packages/engine-fem" },
     { name = "fastapi", specifier = ">=0.115" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "sim-core", editable = "packages/sim-core" },
     { name = "sqlalchemy", specifier = ">=2.0" },
