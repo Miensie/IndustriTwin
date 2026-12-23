@@ -89,20 +89,34 @@ def run(geometry: Geometry, out: Path) -> dict[str, object]:
     measures = {ALL: _measure(dim, everything)}
     dims: dict[str, int] = {ALL: dim}
     gmsh.model.addPhysicalGroup(dim, everything, name=ALL)
+    chosen: dict[str, set[int]] = {}
     for sel in geometry.selections:
         sdim = dim if isinstance(sel, Domains) else dim - 1
         if isinstance(sel, Domains):
             found = {t for n in sel.shapes for _, t in shapes[n]}
         else:
             found = {t for _, t in gmsh.model.getEntities(sdim)}
-            if sel.of is not None:
+            if sel.of is None:  # bord extérieur de l'ensemble (sans les interfaces internes)
+                outer = gmsh.model.getBoundary(
+                    gmsh.model.getEntities(dim), combined=True, oriented=False
+                )
+                found &= {t for _, t in outer}
+            else:
                 solids = [(dim, t) for n in sel.of for _, t in shapes[n]]
                 boundary = gmsh.model.getBoundary(solids, combined=False, oriented=False)
                 found &= {t for _, t in boundary}
             if sel.box is not None:
-                found &= {t for _, t in gmsh.model.getEntitiesInBoundingBox(*sel.box, sdim)}
+                # La CAO élargit un peu les boîtes de ses entités : tolérance relative à la pièce.
+                lo, hi = sel.box[:3], sel.box[3:]
+                whole = gmsh.model.getBoundingBox(-1, -1)
+                eps = 1e-6 * math.dist(whole[:3], whole[3:])
+                box = [*(v - eps for v in lo), *(v + eps for v in hi)]
+                found &= {t for _, t in gmsh.model.getEntitiesInBoundingBox(*box, sdim)}
+            for other in sel.exclude:
+                found -= chosen[other]
         if not found:
             raise ValueError(f"sélection « {sel.name} » : aucune entité trouvée")
+        chosen[sel.name] = found
         gmsh.model.addPhysicalGroup(sdim, sorted(found), name=sel.name)
         measures[sel.name] = _measure(sdim, sorted(found))
         dims[sel.name] = sdim

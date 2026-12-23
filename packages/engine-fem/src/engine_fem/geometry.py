@@ -117,17 +117,20 @@ class Domains(_Strict):
 
 
 class Boundaries(_Strict):
-    """Frontières de ``of`` (toutes, interfaces comprises) et/ou celles contenues dans ``box``."""
+    """Frontières de ``of`` (toutes, interfaces comprises), sinon bord extérieur de la pièce ;
+    restreintes à celles contenues dans ``box`` ; privées des sélections de frontières
+    ``exclude`` définies avant (« toutes les frontières sauf », comme dans COMSOL)."""
 
     kind: Literal["boundaries"] = "boundaries"
     name: Name
     of: list[Name] | None = None
     box: BBox | None = None
+    exclude: list[Name] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if self.of is None and self.box is None:
-            raise ValueError(f"sélection « {self.name} » : indiquer « of » et/ou « box »")
+        if self.of is None and self.box is None and not self.exclude:
+            raise ValueError(f"sélection « {self.name} » : indiquer « of », « box » ou « exclude »")
         return self
 
 
@@ -180,6 +183,7 @@ class Geometry(_Strict):
                     raise ValueError(f"opération « {op.id} » : nom déjà utilisé")
                 alive.add(op.id)
         names: set[str] = set()
+        boundaries: set[str] = set()
         for sel in self.selections:
             if sel.name in names:
                 raise ValueError(f"sélection « {sel.name} » définie deux fois")
@@ -187,6 +191,14 @@ class Geometry(_Strict):
             refs = sel.shapes if isinstance(sel, Domains) else sel.of or []
             if missing := [n for n in refs if n not in alive]:
                 raise ValueError(f"sélection « {sel.name} » : forme(s) inconnue(s) {missing}")
+            if isinstance(sel, Boundaries) and (
+                bad := [n for n in sel.exclude if n not in boundaries]
+            ):
+                raise ValueError(
+                    f"sélection « {sel.name} » : exclusion(s) inconnue(s) ou définie(s) après {bad}"
+                )
+            if isinstance(sel, Boundaries):
+                boundaries.add(sel.name)
         return self
 
 

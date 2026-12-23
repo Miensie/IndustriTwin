@@ -10,6 +10,8 @@ dependencies = [
     "meshio>=5.3",
     # GPL-2.0+ : importé uniquement par engine_fem.gmsh_runner, lancé dans un processus séparé.
     "gmsh>=4.13",
+    "scikit-fem>=10",
+    "sim-core",
 ]
 
 [build-system]
@@ -18,3 +20,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/engine_fem"]
+
+[tool.uv.sources]
+sim-core = { workspace = true }
