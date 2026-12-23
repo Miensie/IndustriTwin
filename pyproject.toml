@@ -2,7 +2,7 @@
 name = "industria-twin"
 version = "0.0.0"
 requires-python = ">=3.14,<3.15"
-dependencies = ["sim-core", "industria-api"]
+dependencies = ["sim-core", "industria-api", "engine-fem"]
 
 [tool.uv]
 package = false
@@ -10,9 +10,10 @@ package = false
 [tool.uv.sources]
 sim-core = { workspace = true }
 industria-api = { workspace = true }
+engine-fem = { workspace = true }
 
 [tool.uv.workspace]
-members = ["packages/sim-core", "apps/api"]
+members = ["packages/sim-core", "packages/engine-fem", "apps/api"]
 
 [dependency-groups]
 dev = [
@@ -35,7 +36,7 @@ select = ["E", "F", "W", "I", "B", "UP", "N", "S", "RUF"]
 "**/tests/**" = ["S101", "S105", "S106"]  # mots de passe factices des tests
 
 [tool.pytest.ini_options]
-testpaths = ["packages/sim-core/tests", "apps/api/tests"]
+testpaths = ["packages/sim-core/tests", "packages/engine-fem/tests", "apps/api/tests"]
 addopts = "--import-mode=importlib"
 pythonpath = ["apps/api/tests"]
 
@@ -44,5 +45,5 @@ strict = true
 python_version = "3.14"
 
 [[tool.mypy.overrides]]
-module = ["weasyprint", "weasyprint.*"]  # sans annotations de types
+module = ["weasyprint", "weasyprint.*", "gmsh", "meshio"]  # sans annotations de types
 ignore_missing_imports = true

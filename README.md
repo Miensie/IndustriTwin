@@ -15,7 +15,7 @@ Dossier de conception : [docs/v2-simulation/00-synthese.md](docs/v2-simulation/0
 
 ## Démarrer en local
 
-Prérequis : Node.js 24 ; WSL2 Ubuntu avec Python 3.14, Pango (rendu des rapports PDF : `sudo apt install libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core`), [uv](https://docs.astral.sh/uv/) et PostgreSQL 17 (voir [ADR 0002](docs/adr/0002-environnement-et-securite-phase-2.md) : le backend tourne dans WSL car Windows bloque les modules Python compilés).
+Prérequis : Node.js 24 ; WSL2 Ubuntu avec Python 3.14, Pango (rendu des rapports PDF : `sudo apt install libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core`), les bibliothèques du mailleur Gmsh (`sudo apt install libglu1-mesa libxcursor1 libxft2 libxinerama1 libxrender1 libxi6`), [uv](https://docs.astral.sh/uv/) et PostgreSQL 17 (voir [ADR 0002](docs/adr/0002-environnement-et-securite-phase-2.md) : le backend tourne dans WSL car Windows bloque les modules Python compilés).
 
 1. Créer les rôles et bases (une fois) : `sudo -u postgres psql -v owner_pw=... -v app_pw=... -f infra/init-roles.sql` dans WSL, puis copier `.env.example` en `.env` avec ces mots de passe.
 2. Dans WSL, depuis le dossier du projet :
