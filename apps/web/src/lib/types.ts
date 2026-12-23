@@ -139,6 +139,7 @@ export type RunDetail = RunSummary & {
     rhs_evaluations: number;
     jacobian_evaluations: number;
     message: string;
+    isolation?: "network_off" | "none"; // absent des runs antérieurs à la tranche 1.6
   } | null;
   warnings: { variable: string; message: string }[];
   confidence: {

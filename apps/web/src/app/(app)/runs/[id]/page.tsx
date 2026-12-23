@@ -289,6 +289,12 @@ function SolverLog({ run }: { run: RunDetail }) {
           </dd>
           <dt>Évaluations du jacobien</dt>
           <dd className="tabular">{r.jacobian_evaluations}</dd>
+          {r.isolation && (
+            <>
+              <dt>Isolement du calcul</dt>
+              <dd>{r.isolation === "network_off" ? "Réseau coupé" : "Non isolé du réseau"}</dd>
+            </>
+          )}
         </>
       )}
       <dt>Mis en file</dt>

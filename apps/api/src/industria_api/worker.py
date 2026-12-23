@@ -1,11 +1,16 @@
 """Worker de simulation : python -m industria_api.worker
 
-Réclame les runs en file (PostgreSQL, SKIP LOCKED) et exécute chacun dans un processus séparé,
-avec délai dur et limite mémoire. Aucun calcul n'a lieu dans le processus de l'API.
+Réclame les runs de ses files (PostgreSQL, SKIP LOCKED) et exécute chacun dans un processus
+séparé : délai dur, limite mémoire, aucun fichier écrit, réseau coupé. Aucun calcul n'a lieu dans
+le processus de l'API. Plusieurs workers peuvent tourner en parallèle, sur des files différentes :
+  python -m industria_api.worker --queues fast
+  python -m industria_api.worker --queues heavy
 """
 
+import argparse
 import logging
 import multiprocessing as mp
+import os
 import time
 import uuid
 from multiprocessing.connection import Connection
@@ -23,15 +28,37 @@ from industria_api.tables import SimulationRun
 log = logging.getLogger("industria.worker")
 
 
-def _compute(inputs: dict[str, Any], model_id: str, memory_mb: int, out: Connection) -> None:
-    """Exécuté dans le processus enfant. Rend (statut, charge utile, secondes CPU)."""
+QUEUES = ("fast", "heavy")
+
+
+def _isolate(memory_mb: int) -> str:
+    """Bac à sable du processus de calcul. Rend l'isolement réseau obtenu : "network_off" ou
+    "none" (noyau sans espaces de noms utilisateur, ou hors Linux)."""
     try:
         import resource  # Linux uniquement : la production et la CI tournent sous Linux
 
         limit = memory_mb * 1024 * 1024
         resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))  # aucun fichier écrit
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     except ImportError, ValueError, OSError:
         pass
+    try:
+        # Nouvel espace réseau vide (pas même de boucle locale active) : aucun accès possible.
+        os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNET)
+    except AttributeError, OSError:
+        return "none"
+    return "network_off"
+
+
+def _compute(
+    inputs: dict[str, Any], model_id: str, memory_mb: int, isolation: str, out: Connection
+) -> None:
+    """Exécuté dans le processus enfant. Rend (statut, charge utile, secondes CPU)."""
+    obtained = _isolate(memory_mb)
+    if obtained == "none" and isolation == "required":
+        out.send(("error", "Calcul refusé : l'isolement réseau du calcul est indisponible.", 0.0))
+        return
     start = time.process_time()
     try:
         result = simulate(
@@ -53,6 +80,7 @@ def _compute(inputs: dict[str, Any], model_id: str, memory_mb: int, out: Connect
                 "rhs_evaluations": result.stats.rhs_evaluations,
                 "jacobian_evaluations": result.stats.jacobian_evaluations,
                 "message": result.message,
+                "isolation": obtained,
             },
             "warnings": [{"variable": w.variable, "message": w.message} for w in result.warnings],
             "result": {
@@ -79,7 +107,13 @@ def _execute(run: SimulationRun) -> None:
     receiver, sender = mp.Pipe(duplex=False)
     child = mp.get_context("spawn").Process(
         target=_compute,
-        args=(run.inputs, run.model_id, settings.run_memory_mb, sender),
+        args=(
+            run.inputs,
+            run.model_id,
+            settings.run_memory_mb,
+            settings.run_network_isolation,
+            sender,
+        ),
         daemon=True,
     )
     child.start()
@@ -120,10 +154,12 @@ def _execute(run: SimulationRun) -> None:
         run.status, run.error = "failed", payload["message"]
 
 
-def process_one() -> uuid.UUID | None:
-    """Réclame et exécute un run. Rend son identifiant, ou None si la file est vide."""
+def process_one(queues: tuple[str, ...] = QUEUES) -> uuid.UUID | None:
+    """Réclame et exécute un run de ces files. Rend son identifiant, ou None si elles sont vides."""
     with open_session() as db:
-        claimed = db.execute(text("SELECT run_id, org_id FROM claim_next_run()")).one()
+        claimed = db.execute(
+            text("SELECT run_id, org_id FROM claim_next_run(:q)"), {"q": list(queues)}
+        ).one()
         db.commit()
     run_id: uuid.UUID | None = claimed.run_id
     org_id: uuid.UUID | None = claimed.org_id
@@ -149,8 +185,11 @@ def reap_stale() -> int:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Worker de simulation Matprocess")
+    parser.add_argument("--queues", nargs="+", choices=QUEUES, default=list(QUEUES))
+    queues = tuple(parser.parse_args().queues)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    log.info("Worker démarré")
+    log.info("Worker démarré, files : %s", ", ".join(queues))
     last_reap = 0.0
     while True:
         if time.monotonic() - last_reap > 60:
@@ -158,7 +197,7 @@ def main() -> None:
                 log.warning("%d run(s) bloqué(s) marqué(s) en échec", count)
             last_reap = time.monotonic()
         try:
-            if process_one() is None:
+            if process_one(queues) is None:
                 time.sleep(1.0)
         except Exception:
             log.exception("Erreur du worker ; nouvelle tentative dans 5 s")

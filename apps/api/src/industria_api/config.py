@@ -1,6 +1,7 @@
 """Configuration lue dans l'environnement (et .env en local). Aucun secret dans le code."""
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -23,6 +24,9 @@ class Settings(BaseSettings):
     run_timeout_s: float = 60.0  # délai dur par run (docs/03 §5)
     run_memory_mb: int = 1024  # mémoire max du processus de calcul
     max_active_runs_per_org: int = 3  # runs en file ou en cours, par organisation
+    # Processus de calcul coupé du réseau (espace de noms Linux). « best_effort » : calcul quand
+    # même si le noyau le refuse (développement, CI) ; l'isolement obtenu est noté dans le run.
+    run_network_isolation: Literal["required", "best_effort"] = "required"
 
 
 @lru_cache

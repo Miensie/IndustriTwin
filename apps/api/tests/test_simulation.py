@@ -1,5 +1,6 @@
 """Études, scénarios, runs : du formulaire jusqu'au résultat du worker."""
 
+import multiprocessing as mp
 import re
 import zlib
 from typing import Any
@@ -12,7 +13,7 @@ from sim_core.models import LIBRARY
 from sim_core.solver import SolverSettings, simulate
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import DBAPIError
-from support import DbSettings, FakeMailer, Register, crash_without_result
+from support import DbSettings, FakeMailer, Register, crash_without_result, network_probe
 
 
 def project(client: TestClient) -> str:
@@ -168,6 +169,47 @@ def test_crashed_computation_fails_at_once(
     monkeypatch.setattr(worker, "_compute", crash_without_result)
     run = run_to_completion(client, s["id"])
     assert run["status"] == "failed" and "sans rendre de résultat" in run["error"]
+
+
+def test_computation_has_no_network() -> None:
+    receiver, sender = mp.Pipe(duplex=False)
+    child = mp.get_context("spawn").Process(target=network_probe, args=(sender,))
+    child.start()
+    obtained, reached = receiver.recv()
+    child.join(10)
+    if obtained == "none":
+        pytest.skip("noyau sans espaces de noms utilisateur : isolement réseau non vérifiable ici")
+    assert obtained == "network_off" and not reached
+
+
+def test_run_is_refused_when_isolation_is_required_but_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(worker, "_isolate", lambda _memory_mb: "none")
+    receiver, sender = mp.Pipe(duplex=False)
+    worker._compute({}, "heated-tank", 1024, "required", sender)
+    kind, message, _ = receiver.recv()
+    assert kind == "error" and "isolement réseau" in message
+
+
+def test_isolation_obtained_is_recorded_in_the_run(register: Register) -> None:
+    client = register("eng@a.example")
+    t = study(client)
+    run = run_to_completion(client, scenario(client, t["latest_version"]["id"])["id"])
+    assert run["solver_report"]["isolation"] in ("network_off", "none")
+
+
+def test_workers_only_claim_their_queues(register: Register, admin_engine: Engine) -> None:
+    client = register("eng@a.example")
+    t = study(client)
+    run_id = client.post(f"/api/scenarios/{scenario(client, t['latest_version']['id'])['id']}/runs")
+    run_id = run_id.json()["id"]
+    with admin_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE simulation_runs SET queue = 'heavy' WHERE id = :i"), {"i": run_id}
+        )
+    assert worker.process_one(("fast",)) is None  # le run long n'occupe pas le worker « fast »
+    assert str(worker.process_one(("heavy",))) == run_id
 
 
 def test_stale_running_runs_are_failed_not_lost(register: Register, admin_engine: Engine) -> None:

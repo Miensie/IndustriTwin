@@ -26,6 +26,9 @@ sh wsl-run.sh uv run alembic -c apps/api/alembic.ini upgrade head
 sh wsl-run.sh uv run uvicorn industria_api.main:app --port 8000
 # dans un second terminal : le worker qui exécute les simulations
 sh wsl-run.sh uv run python -m industria_api.worker
+# en production : un worker par file, pour qu'un calcul long ne bloque pas les runs courts
+#   ... -m industria_api.worker --queues fast
+#   ... -m industria_api.worker --queues heavy
 ```
 
 3. Sous Windows :

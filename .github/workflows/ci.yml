@@ -23,6 +23,8 @@ jobs:
       # Mots de passe jetables, valables seulement dans le conteneur éphémère de la CI.
       TEST_DATABASE_URL: postgresql+psycopg://industria_app:ci-app@127.0.0.1:5432/industria_test
       TEST_DATABASE_ADMIN_URL: postgresql+psycopg://industria_owner:ci-owner@127.0.0.1:5432/industria_test
+      # Calcul quand même si le noyau du runner refuse les espaces de noms ; noté dans le run.
+      RUN_NETWORK_ISOLATION: best_effort
     steps:
       - uses: actions/checkout@v4
       - name: Rôles et bases PostgreSQL
@@ -80,6 +82,8 @@ jobs:
       DATABASE_ADMIN_URL: postgresql+psycopg://industria_owner:ci-owner@127.0.0.1:5432/industria
       COOKIE_SECURE: "false"
       MAIL_OUTBOX: .outbox
+      # Calcul quand même si le noyau du runner refuse les espaces de noms ; noté dans le run.
+      RUN_NETWORK_ISOLATION: best_effort
     steps:
       - uses: actions/checkout@v4
       - name: Rôles et bases PostgreSQL

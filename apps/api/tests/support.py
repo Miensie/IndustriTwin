@@ -3,6 +3,7 @@
 import os
 import re
 from collections.abc import Callable
+from multiprocessing.connection import Connection
 
 from fastapi.testclient import TestClient
 from industria_api import mail
@@ -44,3 +45,19 @@ Register = Callable[..., TestClient]
 def crash_without_result(*_args: object) -> None:
     """Cible du processus de calcul qui meurt sans rien envoyer (importable par « spawn »)."""
     os._exit(1)
+
+
+def network_probe(out: Connection) -> None:
+    """Processus enfant : applique le bac à sable du worker puis tente une connexion TCP à la base
+    de test (joignable depuis le parent). Rend (isolement obtenu, connexion réussie)."""
+    import socket
+
+    from industria_api import worker
+
+    obtained = worker._isolate(1024)
+    try:
+        socket.create_connection(("127.0.0.1", 5432), timeout=2).close()
+        reached = True
+    except OSError:
+        reached = False
+    out.send((obtained, reached))

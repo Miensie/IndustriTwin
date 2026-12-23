@@ -173,6 +173,7 @@ class SimulationRun(Base):
     scenario_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("scenarios.id"))
     status: Mapped[str] = mapped_column(String(10))
     inputs: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    queue: Mapped[str] = mapped_column(String(10), default="fast")  # files : migration 0005
     model_id: Mapped[str] = mapped_column(String(80))
     model_version: Mapped[str] = mapped_column(String(20))
     sim_core_version: Mapped[str | None] = mapped_column(String(20))
