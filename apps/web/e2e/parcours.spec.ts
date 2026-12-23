@@ -168,4 +168,27 @@ test("parcours complet : compte, étude, deux scénarios, comparaison, exports",
   await page.keyboard.press("End");
   await expect(page.getByText(/^x = 3 m : fluide chaud/)).toBeVisible();
   await expectAccessible(page, "résultats M2 et vue 3D");
+
+  // Étude avancée : modèle de départ, valeur modifiée dans l'arbre, version 2, calcul.
+  await page
+    .getByRole("navigation", { name: "Fil d'Ariane" })
+    .getByRole("link", { name: "Projets" })
+    .click();
+  await page.getByRole("link", { name: "Pasteurisation E2E" }).click();
+  await page.getByLabel("Intitulé de l'étude avancée").fill("Cinétique E2E");
+  await page.getByLabel("Point de départ").selectOption("cinetique");
+  await page.getByRole("button", { name: "Créer depuis le point de départ" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Cinétique E2E", level: 1 }),
+  ).toBeVisible();
+  const tree = page.getByRole("navigation", { name: "Arbre du modèle" });
+  await tree.getByRole("button", { name: "Espèces" }).click();
+  await page.getByRole("group", { name: "A" }).getByLabel("Valeur").fill("20");
+  await page.getByRole("group", { name: "A" }).getByLabel("Source").selectOption("user");
+  await expectAccessible(page, "éditeur d'étude avancée");
+  await page.getByRole("button", { name: "Enregistrer la version 2" }).click();
+  await expect(page.getByText(/version 2 du/)).toBeVisible();
+  await page.getByRole("button", { name: "Lancer le calcul" }).click();
+  await waitForRun(page);
+  await expectAccessible(page, "run d'étude avancée");
 });

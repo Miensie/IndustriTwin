@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { ModelSheet } from "@/components/ModelSheet";
+import { SpecEditor } from "@/components/SpecEditor";
 import {
   QuantityFields,
   draftIsValid,
@@ -46,7 +47,9 @@ export default function StudioPage() {
   if (!study.data || !scenarios.data) return <Loading />;
   const t = study.data;
   const latest = t.latest_version;
-  if (!isLibraryStudy(t)) return <AdvancedStudy study={t} />;
+  if (!isLibraryStudy(t))
+    // key : l'éditeur repart de la version enregistrée.
+    return <AdvancedStudy key={t.latest_version.id} study={t} onSaved={study.reload} />;
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -369,10 +372,22 @@ function ScenarioItem({
   );
 }
 
-// shortcut: étude avancée affichée en lecture seule ; l'arbre du modèle et le panneau de
-// propriétés arrivent avec la tranche 1.9b.
-function AdvancedStudy({ study }: { study: StudyDetail }) {
+// Étude avancée : spécification éditée dans l'arbre du modèle, enregistrée en nouvelle version,
+// puis lancée (scénario « Base » sans modification).
+function AdvancedStudy({
+  study,
+  onSaved,
+}: {
+  study: StudyDetail;
+  onSaved: () => void;
+}) {
+  const router = useRouter();
   const latest = study.latest_version;
+  const saved = JSON.stringify(latest.spec);
+  const [draft, setDraft] = useState(latest.spec as Record<string, never>);
+  const [comment, setComment] = useState("");
+  const dirty = JSON.stringify(draft) !== saved;
+  const { pending, error, run } = useSubmit();
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -387,17 +402,65 @@ function AdvancedStudy({ study }: { study: StudyDetail }) {
         <p className="text-text-muted">
           Étude avancée ({study.model_id.replace("spec:", "")}) · version{" "}
           {latest.number} du {fmtDate(latest.created_at)}
+          {latest.comment && ` · « ${latest.comment} »`}
         </p>
       </div>
-      <Panel title="Spécification">
-        <p className="text-sm text-text-muted">
-          Cette étude se modifie pour l&apos;instant par l&apos;API ; son
-          éditeur arrive bientôt.
-        </p>
-        <pre className="mt-3 max-h-96 overflow-auto rounded border border-border-subtle bg-surface p-3 text-xs">
-          {JSON.stringify(latest.spec, null, 2)}
-        </pre>
+      <ErrorAlert error={error} />
+      <Panel title="Modèle">
+        <SpecEditor spec={draft} onChange={(s) => setDraft(s as Record<string, never>)} />
       </Panel>
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label="Commentaire de version">
+          {(p) => (
+            <input
+              {...p}
+              className={inputClass}
+              maxLength={500}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+            />
+          )}
+        </Field>
+        <Button
+          disabled={!dirty || pending}
+          onClick={() =>
+            void run(async () => {
+              await api(`/studies/${study.id}/spec-versions`, {
+                method: "POST",
+                body: { spec: draft, comment },
+              });
+              setComment("");
+              onSaved();
+            })
+          }
+        >
+          Enregistrer la version {latest.number + 1}
+        </Button>
+        <Button
+          variant="secondary"
+          disabled={dirty || pending}
+          title={dirty ? "Enregistrez d'abord vos modifications" : undefined}
+          onClick={() =>
+            void run(async () => {
+              const s = await api<Scenario>(
+                `/study-versions/${latest.id}/scenarios`,
+                { method: "POST", body: { name: "Base" } },
+              );
+              const r = await api<RunSummary>(`/scenarios/${s.id}/runs`, {
+                method: "POST",
+              });
+              router.push(`/runs/${r.id}`);
+            })
+          }
+        >
+          Lancer le calcul
+        </Button>
+        {dirty && (
+          <p className="text-sm text-text-muted" role="status">
+            Modifications non enregistrées.
+          </p>
+        )}
+      </div>
     </div>
   );
 }

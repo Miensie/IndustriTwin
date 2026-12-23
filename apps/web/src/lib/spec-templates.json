@@ -1,0 +1,730 @@
+[
+ {
+  "id": "cinetique",
+  "title": "Cinétique : réactions consécutives A → B → C",
+  "description": "Réseau de réactions en milieu homogène (cours §4.3).",
+  "spec": {
+   "schema_version": 1,
+   "problem": {
+    "objective": "",
+    "targets": []
+   },
+   "assumptions": [],
+   "model": {
+    "kind": "kinetics",
+    "unit": "mol/m**3",
+    "species": {
+     "A": {
+      "value": 10.0,
+      "unit": "mol/m**3",
+      "source": "illustrative",
+      "reference": ""
+     },
+     "B": {
+      "value": 0.0,
+      "unit": "mol/m**3",
+      "source": "illustrative",
+      "reference": ""
+     },
+     "C": {
+      "value": 0.0,
+      "unit": "mol/m**3",
+      "source": "illustrative",
+      "reference": ""
+     }
+    },
+    "reactions": [
+     {
+      "equation": "A -> B",
+      "rate": {
+       "expression": "k1 * A",
+       "unit": "mol/m**3/s",
+       "parameters": {
+        "k1": {
+         "value": 0.002,
+         "unit": "1/s",
+         "source": "illustrative",
+         "reference": ""
+        }
+       },
+       "source": "user",
+       "reference": ""
+      }
+     },
+     {
+      "equation": "B -> C",
+      "rate": {
+       "expression": "k2 * B",
+       "unit": "mol/m**3/s",
+       "parameters": {
+        "k2": {
+         "value": 0.0005,
+         "unit": "1/s",
+         "source": "illustrative",
+         "reference": ""
+        }
+       },
+       "source": "user",
+       "reference": ""
+      }
+     }
+    ],
+    "temperature": {
+     "value": 25.0,
+     "unit": "degC",
+     "source": "illustrative",
+     "reference": ""
+    },
+    "threshold": null
+   },
+   "parameters": {},
+   "initial_state": {},
+   "study": {
+    "horizon": {
+     "value": 4000.0,
+     "unit": "s",
+     "source": "illustrative",
+     "reference": ""
+    },
+    "method": null,
+    "rtol": 1e-09,
+    "atol": 1e-11,
+    "n_points": 501
+   }
+  }
+ },
+ {
+  "id": "migration",
+  "title": "Migration d'un additif d'un film vers un liquide (D2)",
+  "description": "Diffusion 1D dans un film de 100 µm, partage avec le liquide (§6.2).",
+  "spec": {
+   "schema_version": 1,
+   "problem": {
+    "objective": "",
+    "targets": []
+   },
+   "assumptions": [],
+   "model": {
+    "kind": "diffusion1d",
+    "species": "additif",
+    "unit": "mol/m**3",
+    "geometry": "slab",
+    "temperature": {
+     "value": 40.0,
+     "unit": "degC",
+     "source": "illustrative",
+     "reference": ""
+    },
+    "layers": [
+     {
+      "thickness": {
+       "value": 100.0,
+       "unit": "um",
+       "source": "illustrative",
+       "reference": ""
+      },
+      "diffusivity": {
+       "value": 1e-12,
+       "unit": "m**2/s",
+       "source": "illustrative",
+       "reference": ""
+      },
+      "solubility": null,
+      "initial": {
+       "value": 50.0,
+       "unit": "mol/m**3",
+       "source": "illustrative",
+       "reference": ""
+      },
+      "cells": null
+     }
+    ],
+    "reaction": null,
+    "inner": {
+     "kind": "symmetry",
+     "concentration": null,
+     "flux": null,
+     "h": null,
+     "ambient": null,
+     "depth": null,
+     "partition": null,
+     "initial": null
+    },
+    "outer": {
+     "kind": "reservoir",
+     "concentration": null,
+     "flux": null,
+     "h": null,
+     "ambient": null,
+     "depth": {
+      "value": 2.0,
+      "unit": "mm",
+      "source": "illustrative",
+      "reference": ""
+     },
+     "partition": {
+      "value": 0.5,
+      "unit": "dimensionless",
+      "source": "illustrative",
+      "reference": ""
+     },
+     "initial": {
+      "value": 0.0,
+      "unit": "mol/m**3",
+      "source": "illustrative",
+      "reference": ""
+     }
+    },
+    "cells": 40,
+    "probes": [],
+    "threshold": null
+   },
+   "parameters": {},
+   "initial_state": {},
+   "study": {
+    "horizon": {
+     "value": 100000.0,
+     "unit": "s",
+     "source": "illustrative",
+     "reference": ""
+    },
+    "method": null,
+    "rtol": 1e-09,
+    "atol": 1e-12,
+    "n_points": 51
+   }
+  }
+ },
+ {
+  "id": "moule",
+  "title": "Refroidissement d'une pièce dans son moule (D5)",
+  "description": "Chaleur transitoire 2D, canaux, temps d'éjection (cours §12.3).",
+  "spec": {
+   "kind": "fem",
+   "geometry": {
+    "dim": 2,
+    "unit": "m",
+    "shapes": [
+     {
+      "kind": "rectangle",
+      "id": "bloc",
+      "x": 0.0,
+      "y": 0.0,
+      "width": 0.1,
+      "height": 0.06
+     },
+     {
+      "kind": "rectangle",
+      "id": "piece",
+      "x": 0.02,
+      "y": 0.028,
+      "width": 0.06,
+      "height": 0.004
+     },
+     {
+      "kind": "disk",
+      "id": "c0",
+      "x": 0.03,
+      "y": 0.012,
+      "radius": 0.004
+     },
+     {
+      "kind": "disk",
+      "id": "c1",
+      "x": 0.03,
+      "y": 0.048,
+      "radius": 0.004
+     },
+     {
+      "kind": "disk",
+      "id": "c2",
+      "x": 0.05,
+      "y": 0.012,
+      "radius": 0.004
+     },
+     {
+      "kind": "disk",
+      "id": "c3",
+      "x": 0.05,
+      "y": 0.048,
+      "radius": 0.004
+     },
+     {
+      "kind": "disk",
+      "id": "c4",
+      "x": 0.07,
+      "y": 0.012,
+      "radius": 0.004
+     },
+     {
+      "kind": "disk",
+      "id": "c5",
+      "x": 0.07,
+      "y": 0.048,
+      "radius": 0.004
+     }
+    ],
+    "operations": [
+     {
+      "kind": "cut",
+      "id": "moule",
+      "target": [
+       "bloc"
+      ],
+      "tools": [
+       "c0",
+       "c1",
+       "c2",
+       "c3",
+       "c4",
+       "c5"
+      ]
+     },
+     {
+      "kind": "fragment",
+      "id": "assemblage",
+      "target": [
+       "moule"
+      ],
+      "tools": [
+       "piece"
+      ]
+     }
+    ],
+    "selections": [
+     {
+      "kind": "domains",
+      "name": "acier",
+      "shapes": [
+       "moule"
+      ]
+     },
+     {
+      "kind": "domains",
+      "name": "polymere",
+      "shapes": [
+       "piece"
+      ]
+     },
+     {
+      "kind": "boundaries",
+      "name": "interface",
+      "of": [
+       "piece"
+      ],
+      "box": null,
+      "exclude": []
+     },
+     {
+      "kind": "boundaries",
+      "name": "canaux_bas",
+      "of": null,
+      "box": [
+       0.02,
+       0.007,
+       -1.0,
+       0.08,
+       0.017,
+       1.0
+      ],
+      "exclude": []
+     },
+     {
+      "kind": "boundaries",
+      "name": "canaux_haut",
+      "of": null,
+      "box": [
+       0.02,
+       0.043,
+       -1.0,
+       0.08,
+       0.053,
+       1.0
+      ],
+      "exclude": []
+     },
+     {
+      "kind": "boundaries",
+      "name": "exterieur",
+      "of": null,
+      "box": null,
+      "exclude": [
+       "canaux_bas",
+       "canaux_haut"
+      ]
+     }
+    ],
+    "mesh": {
+     "size_max": 0.003,
+     "size_min": null,
+     "order": 1,
+     "refinements": [
+      {
+       "box": [
+        0.018,
+        0.024,
+        -1.0,
+        0.082,
+        0.036,
+        1.0
+       ],
+       "size": 0.0006
+      }
+     ]
+    }
+   },
+   "element_order": 1,
+   "materials": [
+    {
+     "domains": "acier",
+     "conductivity": {
+      "value": 30.0,
+      "unit": "W/(m*K)",
+      "source": "illustrative",
+      "reference": ""
+     },
+     "density": {
+      "value": 7800.0,
+      "unit": "kg/m**3",
+      "source": "illustrative",
+      "reference": ""
+     },
+     "heat_capacity": {
+      "value": 480.0,
+      "unit": "J/(kg*K)",
+      "source": "illustrative",
+      "reference": ""
+     },
+     "young": null,
+     "poisson": null,
+     "expansion": null
+    },
+    {
+     "domains": "polymere",
+     "conductivity": {
+      "value": 0.25,
+      "unit": "W/(m*K)",
+      "source": "illustrative",
+      "reference": ""
+     },
+     "density": {
+      "value": 950.0,
+      "unit": "kg/m**3",
+      "source": "illustrative",
+      "reference": ""
+     },
+     "heat_capacity": {
+      "value": 2500.0,
+      "unit": "J/(kg*K)",
+      "source": "illustrative",
+      "reference": ""
+     },
+     "young": null,
+     "poisson": null,
+     "expansion": null
+    }
+   ],
+   "heat": {
+    "boundaries": [
+     {
+      "boundary": "canaux_bas",
+      "kind": "convection",
+      "value": {
+       "value": 20.0,
+       "unit": "degC",
+       "source": "illustrative",
+       "reference": ""
+      },
+      "h": {
+       "value": 3000.0,
+       "unit": "W/(m**2*K)",
+       "source": "illustrative",
+       "reference": ""
+      }
+     },
+     {
+      "boundary": "canaux_haut",
+      "kind": "convection",
+      "value": {
+       "value": 20.0,
+       "unit": "degC",
+       "source": "illustrative",
+       "reference": ""
+      },
+      "h": {
+       "value": 3000.0,
+       "unit": "W/(m**2*K)",
+       "source": "illustrative",
+       "reference": ""
+      }
+     },
+     {
+      "boundary": "exterieur",
+      "kind": "convection",
+      "value": {
+       "value": 25.0,
+       "unit": "degC",
+       "source": "illustrative",
+       "reference": ""
+      },
+      "h": {
+       "value": 10.0,
+       "unit": "W/(m**2*K)",
+       "source": "illustrative",
+       "reference": ""
+      }
+     }
+    ],
+    "initial": {
+     "polymere": {
+      "value": 230.0,
+      "unit": "degC",
+      "source": "illustrative",
+      "reference": ""
+     },
+     "acier": {
+      "value": 50.0,
+      "unit": "degC",
+      "source": "illustrative",
+      "reference": ""
+     }
+    },
+    "horizon": {
+     "value": 60.0,
+     "unit": "s",
+     "source": "illustrative",
+     "reference": ""
+    },
+    "step": {
+     "value": 0.25,
+     "unit": "s",
+     "source": "illustrative",
+     "reference": ""
+    }
+   },
+   "mechanics": null,
+   "probes": [
+    {
+     "name": "centre",
+     "point": [
+      0.05,
+      0.03
+     ]
+    }
+   ],
+   "threshold": {
+    "probe": "centre",
+    "value": {
+     "value": 80.0,
+     "unit": "degC",
+     "source": "illustrative",
+     "reference": ""
+    },
+    "crossing": "below"
+   }
+  }
+ },
+ {
+  "id": "patte",
+  "title": "Contraintes thermiques dans une patte en aluminium (D6)",
+  "description": "Chaleur stationnaire 3D puis élasticité avec dilatation (§12.4).",
+  "spec": {
+   "kind": "fem",
+   "geometry": {
+    "dim": 3,
+    "unit": "m",
+    "shapes": [
+     {
+      "kind": "box",
+      "id": "plaque",
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0,
+      "dx": 0.1,
+      "dy": 0.04,
+      "dz": 0.01
+     },
+     {
+      "kind": "cylinder",
+      "id": "trou",
+      "x": 0.07,
+      "y": 0.02,
+      "z": -0.001,
+      "axis": [
+       0.0,
+       0.0,
+       0.012
+      ],
+      "radius": 0.008
+     }
+    ],
+    "operations": [
+     {
+      "kind": "cut",
+      "id": "patte",
+      "target": [
+       "plaque"
+      ],
+      "tools": [
+       "trou"
+      ]
+     }
+    ],
+    "selections": [
+     {
+      "kind": "domains",
+      "name": "alu",
+      "shapes": [
+       "patte"
+      ]
+     },
+     {
+      "kind": "boundaries",
+      "name": "encastrement",
+      "of": null,
+      "box": [
+       -1e-06,
+       -1.0,
+       -1.0,
+       1e-06,
+       1.0,
+       1.0
+      ],
+      "exclude": []
+     },
+     {
+      "kind": "boundaries",
+      "name": "trou",
+      "of": [
+       "patte"
+      ],
+      "box": [
+       0.0615,
+       0.0115,
+       -1e-06,
+       0.0785,
+       0.0285,
+       0.010001
+      ],
+      "exclude": []
+     },
+     {
+      "kind": "boundaries",
+      "name": "air",
+      "of": null,
+      "box": null,
+      "exclude": [
+       "encastrement",
+       "trou"
+      ]
+     }
+    ],
+    "mesh": {
+     "size_max": 0.004,
+     "size_min": 0.001,
+     "order": 1,
+     "refinements": []
+    }
+   },
+   "element_order": 1,
+   "materials": [
+    {
+     "domains": "alu",
+     "conductivity": {
+      "value": 160.0,
+      "unit": "W/(m*K)",
+      "source": "illustrative",
+      "reference": ""
+     },
+     "density": null,
+     "heat_capacity": null,
+     "young": {
+      "value": 70.0,
+      "unit": "GPa",
+      "source": "illustrative",
+      "reference": ""
+     },
+     "poisson": {
+      "value": 0.33,
+      "unit": "dimensionless",
+      "source": "illustrative",
+      "reference": ""
+     },
+     "expansion": {
+      "value": 2.3e-05,
+      "unit": "1/K",
+      "source": "illustrative",
+      "reference": ""
+     }
+    }
+   ],
+   "heat": {
+    "boundaries": [
+     {
+      "boundary": "encastrement",
+      "kind": "temperature",
+      "value": {
+       "value": 20.0,
+       "unit": "degC",
+       "source": "illustrative",
+       "reference": ""
+      },
+      "h": null
+     },
+     {
+      "boundary": "trou",
+      "kind": "temperature",
+      "value": {
+       "value": 120.0,
+       "unit": "degC",
+       "source": "illustrative",
+       "reference": ""
+      },
+      "h": null
+     },
+     {
+      "boundary": "air",
+      "kind": "convection",
+      "value": {
+       "value": 20.0,
+       "unit": "degC",
+       "source": "illustrative",
+       "reference": ""
+      },
+      "h": {
+       "value": 15.0,
+       "unit": "W/(m**2*K)",
+       "source": "illustrative",
+       "reference": ""
+      }
+     }
+    ],
+    "initial": {},
+    "horizon": null,
+    "step": null
+   },
+   "mechanics": {
+    "supports": [
+     {
+      "boundary": "encastrement",
+      "components": [
+       "x",
+       "y",
+       "z"
+      ]
+     }
+    ],
+    "tractions": [],
+    "reference_temperature": {
+     "value": 20.0,
+     "unit": "degC",
+     "source": "illustrative",
+     "reference": ""
+    },
+    "plane": "stress"
+   },
+   "probes": [],
+   "threshold": null
+  }
+ }
+]

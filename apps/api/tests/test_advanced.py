@@ -1,7 +1,9 @@
 """Études avancées : spécification complète (cinétique, 1D, éléments finis) jusqu'au résultat."""
 
+import json
 import math
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -164,3 +166,17 @@ def test_failing_study_reports_a_useful_message(register: Register) -> None:
     study = spec_study(client, spec)
     result = run(client, study["latest_version"]["id"], {}, ("heavy",))
     assert result["status"] == "failed" and "constante" in result["error"]
+
+
+def test_web_templates_are_valid_specs(register: Register) -> None:
+    """Les modèles de départ de l'éditeur (apps/web) restent acceptés par l'API."""
+    templates = json.loads(
+        (Path(__file__).parents[2] / "web/src/lib/spec-templates.json").read_text("utf-8")
+    )
+    client = register("eng@a.example")
+    pid = project(client)
+    for t in templates:
+        r = client.post(
+            f"/api/projects/{pid}/spec-studies", json={"name": t["id"], "spec": t["spec"]}
+        )
+        assert r.status_code == 201, (t["id"], r.text)
