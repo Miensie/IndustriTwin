@@ -159,6 +159,8 @@ export type RunDetail = RunSummary & {
     outputs?: Record<string, number | null>;
     series: Record<string, number[]>;
     units: Record<string, string>;
+    field_tx?: number[][]; // études avancées 1D : (temps, position)
+    field?: import("@/components/FieldView").Field; // éléments finis
   } | null;
   cpu_seconds: number | null;
   model: ModelCard | null;

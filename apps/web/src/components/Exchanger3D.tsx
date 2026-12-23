@@ -11,9 +11,9 @@ const LENGTH = 6;
 const R_HOT = 0.32;
 const R_COLD = 0.75;
 // Viridis : perceptuellement uniforme, lisible en cas de daltonisme et en niveaux de gris.
-const VIRIDIS = ["#440154", "#3b528b", "#21918c", "#5ec962", "#fde725"];
+export const VIRIDIS = ["#440154", "#3b528b", "#21918c", "#5ec962", "#fde725"];
 
-function colorAt(f: number): THREE.Color {
+export function colorAt(f: number): THREE.Color {
   const g = Math.min(1, Math.max(0, f)) * (VIRIDIS.length - 1);
   const i = Math.min(VIRIDIS.length - 2, Math.floor(g));
   return new THREE.Color(VIRIDIS[i]).lerp(
@@ -96,15 +96,16 @@ function Arrow({
 }
 
 /** Rotation à la souris ou au doigt ; pas de zoom à la molette, qui volerait le défilement de la page. */
-function Controls() {
+export function Controls({ rotate = true }: { rotate?: boolean }) {
   const { camera, gl, invalidate } = useThree();
   useEffect(() => {
     const controls = new OrbitControls(camera, gl.domElement);
     controls.enableZoom = false;
     controls.enablePan = false;
+    controls.enableRotate = rotate;
     controls.addEventListener("change", () => invalidate());
     return () => controls.dispose();
-  }, [camera, gl, invalidate]);
+  }, [camera, gl, invalidate, rotate]);
   return null;
 }
 

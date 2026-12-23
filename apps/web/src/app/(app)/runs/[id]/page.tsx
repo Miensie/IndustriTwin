@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
-import { Fragment, useEffect } from "react";
+import { Fragment, useEffect, useId, useState } from "react";
 import { ModelSheet } from "@/components/ModelSheet";
 import { RunChart } from "@/components/RunChart";
 import { Tabs } from "@/components/Tabs";
@@ -27,6 +27,10 @@ import { isLibraryRun } from "@/lib/types";
 const Exchanger3D = dynamic(() => import("@/components/Exchanger3D"), {
   ssr: false,
   loading: () => <Loading label="Chargement de la vue 3D…" />,
+});
+const FieldView = dynamic(() => import("@/components/FieldView"), {
+  ssr: false,
+  loading: () => <Loading label="Chargement du champ…" />,
 });
 
 export default function RunPage() {
@@ -381,8 +385,69 @@ function Outputs({ run }: { run: LibraryRun }) {
   );
 }
 
-// shortcut: run d'étude avancée en vue minimale (statut, confiance, grandeurs, export CSV) ;
-// courbes 1D et champs 2D/3D arrivent avec la tranche 1.9c.
+// Grandeurs rendues par les moteurs avancés (SI) ; les autres s'affichent sans unité.
+const OUTPUT_UNITS: Record<string, string> = {
+  T_min: "K",
+  T_max: "K",
+  t_threshold: "s",
+  displacement_max: "m",
+  von_mises_max: "Pa",
+};
+
+/** Séries d'une étude avancée : un graphique par unité (concentrations, températures…). */
+function AdvancedSeries({ result }: { result: NonNullable<RunDetail["result"]> }) {
+  const time = result.time_s ?? [];
+  const byUnit = new Map<string, string[]>();
+  for (const name of Object.keys(result.series).sort())
+    byUnit.set(result.units[name], [...(byUnit.get(result.units[name]) ?? []), name]);
+  return (
+    <>
+      {[...byUnit].map(([unit, names]) => (
+        <Panel key={unit} title={`Évolution (${unit})`}>
+          <RunChart
+            title={`Évolution des grandeurs en ${unit}`}
+            unit={unit}
+            lines={names.map((n) => ({ key: n, label: n, x: time, y: result.series[n] }))}
+          />
+        </Panel>
+      ))}
+    </>
+  );
+}
+
+/** Profil d'un champ 1D à l'instant choisi au curseur. */
+function Profile({ result }: { result: NonNullable<RunDetail["result"]> }) {
+  const id = useId();
+  const time = result.time_s ?? [];
+  const field = result.field_tx ?? [];
+  const [i, setI] = useState(time.length - 1);
+  const unit = Object.values(result.units)[0] ?? "";
+  return (
+    <Panel title="Profil dans l'épaisseur">
+      <div className="mb-3 flex max-w-md flex-col gap-1">
+        <label htmlFor={`${id}-t`} className="text-sm font-medium">
+          Instant affiché : t = {fmt(time[i])} s
+        </label>
+        <input
+          id={`${id}-t`}
+          type="range"
+          min={0}
+          max={time.length - 1}
+          value={i}
+          onChange={(e) => setI(Number(e.target.value))}
+        />
+      </div>
+      <RunChart
+        key={i}
+        title={`Profil à t = ${fmt(time[i])} s`}
+        unit={unit}
+        spatial
+        lines={[{ key: "profil", label: `t = ${fmt(time[i])} s`, x: result.position_m ?? [], y: field[i] }]}
+      />
+    </Panel>
+  );
+}
+
 function AdvancedRun({ run }: { run: RunDetail }) {
   const failed = run.status === "failed" || run.status === "timeout";
   const outputs = Object.entries(run.result?.outputs ?? {});
@@ -422,12 +487,23 @@ function AdvancedRun({ run }: { run: RunDetail }) {
               <Fragment key={name}>
                 <dt className="font-mono">{name}</dt>
                 <dd className="tabular">
-                  {value === null ? "jamais atteint" : fmt(value)}
+                  {value === null
+                    ? "jamais atteint"
+                    : `${fmt(value)} ${OUTPUT_UNITS[name] ?? ""}`}
                 </dd>
               </Fragment>
             ))}
           </dl>
         </Panel>
+      )}
+      {run.result?.field && (
+        <Panel title="Champ">
+          <FieldView field={run.result.field} at={run.result.time_s?.at(-1)} />
+        </Panel>
+      )}
+      {run.result?.field_tx && run.result.position_m && <Profile result={run.result} />}
+      {run.result && run.result.time_s && Object.keys(run.result.series).length > 0 && (
+        <AdvancedSeries result={run.result} />
       )}
       {run.result && Object.keys(run.result.series).length > 0 && (
         <a className="underline" href={`/api/runs/${run.id}/export.csv`}>

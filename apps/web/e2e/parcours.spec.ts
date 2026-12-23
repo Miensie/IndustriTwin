@@ -190,5 +190,22 @@ test("parcours complet : compte, étude, deux scénarios, comparaison, exports",
   await expect(page.getByText(/version 2 du/)).toBeVisible();
   await page.getByRole("button", { name: "Lancer le calcul" }).click();
   await waitForRun(page);
+  await expect(page.getByRole("figure")).toHaveCount(2); // concentrations, puis température
   await expectAccessible(page, "run d'étude avancée");
+
+  // Éléments finis : D5, le moule, calculé puis son champ de température affiché.
+  await page
+    .getByRole("navigation", { name: "Fil d'Ariane" })
+    .getByRole("link", { name: "Projets" })
+    .click();
+  await page.getByRole("link", { name: "Pasteurisation E2E" }).click();
+  await page.getByLabel("Intitulé de l'étude avancée").fill("Moule E2E");
+  await page.getByLabel("Point de départ").selectOption("moule");
+  await page.getByRole("button", { name: "Créer depuis le point de départ" }).click();
+  await expect(page.getByRole("heading", { name: "Moule E2E", level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Lancer le calcul" }).click();
+  await waitForRun(page);
+  await expect(page.getByRole("img", { name: /Champ « Température »/ })).toBeVisible();
+  await expect(page.getByText(/t_threshold/)).toBeVisible();
+  await expectAccessible(page, "champ éléments finis");
 });
