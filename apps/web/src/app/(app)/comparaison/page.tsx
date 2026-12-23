@@ -16,7 +16,7 @@ export default function ComparisonPage() {
   if (error) return <ErrorAlert error={error} />;
   if (!a.data || !b.data) return <Loading />;
   const [ra, rb] = [a.data, b.data];
-  if (ra.model_id !== rb.model_id || !ra.result || !rb.result)
+  if (ra.model_id !== rb.model_id || !ra.result || !rb.result || !ra.model)
     return (
       <ErrorAlert
         error={{
@@ -104,8 +104,8 @@ export default function ComparisonPage() {
               ? model.outputs.map((v) => ({
                   v,
                   kind: "Grandeur calculée",
-                  a: ra.result!.outputs![v.name],
-                  b: rb.result!.outputs![v.name],
+                  a: ra.result!.outputs![v.name] ?? NaN,
+                  b: rb.result!.outputs![v.name] ?? NaN,
                 }))
               : model.states.map((v) => ({
                   v,

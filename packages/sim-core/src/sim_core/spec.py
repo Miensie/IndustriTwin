@@ -403,21 +403,25 @@ def _sourced(obj: object, path: str) -> list[tuple[str, Quantity | Law]]:
         items = ((n, getattr(obj, n)) for n in type(obj).model_fields)
     elif isinstance(obj, dict):
         items = obj.items()
-    elif isinstance(obj, tuple):
+    elif isinstance(obj, tuple | list):
         items = ((str(i), v) for i, v in enumerate(obj))
     else:
         return []
     return [x for n, v in items for x in _sourced(v, f"{path}.{n}" if path else n)]
 
 
+def illustrative(spec: BaseModel) -> list[str]:
+    """Chemins des valeurs illustratives d'une spécification (ModelSpec, étude éléments finis…)."""
+    return [
+        f"{n} : valeur illustrative"
+        for n, q in _sourced(spec, "")
+        if q.source is Source.ILLUSTRATIVE
+    ]
+
+
 def assess(spec: ModelSpec) -> Assessment:
     """Statut calculé à partir de la spécification : jamais déclaré à la main."""
-    values = [
-        *_sourced(spec.parameters, ""),
-        *_sourced(spec.initial_state, ""),
-        *_sourced(spec.model, "model"),
-    ]
-    reasons = [f"{n} : valeur illustrative" for n, q in values if q.source is Source.ILLUSTRATIVE]
+    reasons = illustrative(spec)
     reasons += [
         f"hypothèse non validée : {a.text}" for a in spec.assumptions if a.status == "proposed"
     ]
@@ -513,19 +517,19 @@ def _target(data: object, path: str) -> dict[str, object]:
     return node
 
 
-def quantity_at(spec: ModelSpec, path: str) -> Quantity:
+def quantity_at(spec: BaseModel, path: str) -> Quantity:
     """Grandeur au chemin ``path`` (ex. « model.reactions.0.rate.parameters.k »)."""
     return Quantity.model_validate(_target(spec.model_dump(mode="json"), path))
 
 
-def with_value(
-    spec: ModelSpec, path: str, value: float, source: Source = Source.USER, reference: str = ""
-) -> ModelSpec:
+def with_value[S: BaseModel](
+    spec: S, path: str, value: float, source: Source = Source.USER, reference: str = ""
+) -> S:
     """Copie de ``spec`` où la grandeur au chemin ``path`` (ex. « model.temperature »,
     « model.layers.0.initial ») prend ``value``, dans son unité."""
     data = spec.model_dump(mode="json")
     _target(data, path).update(value=value, source=source.value, reference=reference)
-    return ModelSpec.model_validate(data)
+    return type(spec).model_validate(data)
 
 
 def sweep(spec: ModelSpec, path: str, values: Iterable[float]) -> list[tuple[float, RunResult]]:

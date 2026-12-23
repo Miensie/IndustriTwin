@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
-import { useEffect } from "react";
+import { Fragment, useEffect } from "react";
 import { ModelSheet } from "@/components/ModelSheet";
 import { RunChart } from "@/components/RunChart";
 import { Tabs } from "@/components/Tabs";
@@ -20,7 +20,8 @@ import {
   groupByUnit,
   useResource,
 } from "@/lib/client";
-import type { RunDetail, StudyRun } from "@/lib/types";
+import type { LibraryRun, RunDetail, StudyRun } from "@/lib/types";
+import { isLibraryRun } from "@/lib/types";
 
 // three.js n'est chargé que sur les pages qui affichent une vue 3D.
 const Exchanger3D = dynamic(() => import("@/components/Exchanger3D"), {
@@ -39,6 +40,7 @@ export default function RunPage() {
   }, [pending, reload]);
   if (error) return <ErrorAlert error={error} />;
   if (!run) return <Loading />;
+  if (!isLibraryRun(run)) return <AdvancedRun run={run} />;
   return (
     <div className="flex max-w-6xl flex-col gap-6">
       <RunHeader run={run} />
@@ -128,7 +130,7 @@ export default function RunPage() {
   );
 }
 
-function RunHeader({ run }: { run: RunDetail }) {
+function RunHeader({ run }: { run: LibraryRun }) {
   return (
     <div>
       <Breadcrumb
@@ -180,7 +182,7 @@ function ConfidenceNote({
   );
 }
 
-function StatusBanner({ run }: { run: RunDetail }) {
+function StatusBanner({ run }: { run: LibraryRun }) {
   const r = run.solver_report;
   const failed = run.status === "failed" || run.status === "timeout";
   return (
@@ -209,7 +211,7 @@ function StatusBanner({ run }: { run: RunDetail }) {
   );
 }
 
-function Inputs({ run }: { run: RunDetail }) {
+function Inputs({ run }: { run: LibraryRun }) {
   const rows = [
     ...run.model.parameters.map((v) => ({
       v,
@@ -269,7 +271,7 @@ function Inputs({ run }: { run: RunDetail }) {
   );
 }
 
-function SolverLog({ run }: { run: RunDetail }) {
+function SolverLog({ run }: { run: LibraryRun }) {
   const r = run.solver_report;
   return (
     <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
@@ -292,7 +294,11 @@ function SolverLog({ run }: { run: RunDetail }) {
           {r.isolation && (
             <>
               <dt>Isolement du calcul</dt>
-              <dd>{r.isolation === "network_off" ? "Réseau coupé" : "Non isolé du réseau"}</dd>
+              <dd>
+                {r.isolation === "network_off"
+                  ? "Réseau coupé"
+                  : "Non isolé du réseau"}
+              </dd>
             </>
           )}
         </>
@@ -309,7 +315,7 @@ function SolverLog({ run }: { run: RunDetail }) {
   );
 }
 
-function CompareWith({ run }: { run: RunDetail }) {
+function CompareWith({ run }: { run: LibraryRun }) {
   const { data } = useResource<StudyRun[]>(`/studies/${run.study_id}/runs`);
   const others =
     data?.filter((r) => r.status === "succeeded" && r.id !== run.id) ?? [];
@@ -349,7 +355,7 @@ function CompareWith({ run }: { run: RunDetail }) {
   );
 }
 
-function Outputs({ run }: { run: RunDetail }) {
+function Outputs({ run }: { run: LibraryRun }) {
   return (
     <div className="overflow-x-auto">
       <table className="tabular w-full text-sm">
@@ -364,13 +370,70 @@ function Outputs({ run }: { run: RunDetail }) {
                 <span className="font-mono text-xs">({v.name})</span>
               </th>
               <td className="px-2 text-right font-semibold">
-                {fmt(run.result!.outputs![v.name])}
+                {fmt(run.result!.outputs![v.name] ?? NaN)}
               </td>
               <td className="px-2 font-mono text-xs">{v.unit}</td>
             </tr>
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+// shortcut: run d'étude avancée en vue minimale (statut, confiance, grandeurs, export CSV) ;
+// courbes 1D et champs 2D/3D arrivent avec la tranche 1.9c.
+function AdvancedRun({ run }: { run: RunDetail }) {
+  const failed = run.status === "failed" || run.status === "timeout";
+  const outputs = Object.entries(run.result?.outputs ?? {});
+  return (
+    <div className="flex max-w-6xl flex-col gap-6">
+      <div>
+        <Breadcrumb
+          items={[
+            { label: "Projets", href: "/projets" },
+            { label: run.study_name, href: `/etudes/${run.study_id}` },
+            { label: run.scenario_name },
+          ]}
+        />
+        <h1 className="text-2xl font-semibold">
+          {run.study_name} · {run.scenario_name}
+        </h1>
+        <p className="text-text-muted">
+          Étude avancée ({run.model_id.replace("spec:", "")}) · run du{" "}
+          {fmtDate(run.queued_at)}
+        </p>
+      </div>
+      <div
+        role={failed ? "alert" : "status"}
+        className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-border-subtle bg-surface p-3"
+      >
+        <RunStatusBadge status={run.status} />
+        {run.error && <span className="text-danger">{run.error}</span>}
+        {(run.status === "queued" || run.status === "running") && (
+          <span className="text-text-muted">Mise à jour automatique…</span>
+        )}
+      </div>
+      <ConfidenceNote confidence={run.confidence} />
+      {outputs.length > 0 && (
+        <Panel title="Grandeurs calculées (unités SI)">
+          <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+            {outputs.map(([name, value]) => (
+              <Fragment key={name}>
+                <dt className="font-mono">{name}</dt>
+                <dd className="tabular">
+                  {value === null ? "jamais atteint" : fmt(value)}
+                </dd>
+              </Fragment>
+            ))}
+          </dl>
+        </Panel>
+      )}
+      {run.result && Object.keys(run.result.series).length > 0 && (
+        <a className="underline" href={`/api/runs/${run.id}/export.csv`}>
+          Télécharger les séries (CSV)
+        </a>
+      )}
     </div>
   );
 }

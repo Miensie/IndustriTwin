@@ -6,11 +6,20 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
+from engine_fem.study import FemStudy
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from sim_core.contract import Model
 from sim_core.solver import MAX_POINTS, ParameterError, SolverSettings, ValidatedInputs, validate
-from sim_core.spec import LibraryModelRef, ModelSpec, Quantity, Source, assess
+from sim_core.spec import (
+    LibraryModelRef,
+    ModelSpec,
+    Quantity,
+    Source,
+    assess,
+    illustrative,
+    with_value,
+)
 from sim_core.spec import Study as SpecStudy
 from sqlalchemy import func, select, text
 
@@ -65,6 +74,16 @@ class VersionIn(BaseModel):
     comment: Annotated[str, StringConstraints(max_length=500)] = ""
 
 
+class SpecStudyIn(BaseModel):
+    name: Name
+    spec: dict[str, Any]  # ModelSpec (sim-core) ou FemStudy (« kind »: « fem »)
+
+
+class SpecVersionIn(BaseModel):
+    spec: dict[str, Any]
+    comment: Annotated[str, StringConstraints(max_length=500)] = ""
+
+
 class SettingsIn(BaseModel):
     horizon_s: Annotated[float, Field(gt=0, le=1e9)] | None = None
     method: Literal["RK45", "DOP853", "BDF", "Radau", "LSODA"] | None = None
@@ -88,6 +107,7 @@ class VersionOut(BaseModel):
     parameters: dict[str, float]
     initial_state: dict[str, float]
     sources: dict[str, SourceIn]
+    spec: dict[str, Any] | None  # études avancées ; sources dans la spécification elle-même
     comment: str
     created_at: datetime
 
@@ -103,7 +123,7 @@ class StudyOut(BaseModel):
 
 class StudyDetail(StudyOut):
     versions: list[VersionOut]
-    model: ModelCard
+    model: ModelCard | None  # None pour une étude avancée (spécification complète)
 
 
 class ScenarioOut(BaseModel):
@@ -146,7 +166,7 @@ class RunDetail(RunSummary):
     result: dict[str, Any] | None
     cpu_seconds: float | None
     confidence: ConfidenceOut
-    model: ModelCard
+    model: ModelCard | None
 
 
 # --- Accès filtrés par organisation (RLS + filtre explicite) ---------------------------------
@@ -226,6 +246,7 @@ def _version_out(v: StudyVersion) -> VersionOut:
         parameters=v.parameters,
         initial_state=v.initial_state,
         sources={n: SourceIn.model_validate(e) for n, e in _sources_of(v).items()},
+        spec=v.spec,
         comment=v.comment,
         created_at=v.created_at,
     )
@@ -406,16 +427,140 @@ def get_study(study_id: uuid.UUID, ctx: Viewer) -> StudyDetail:
     return StudyDetail(
         **base.model_dump(),
         versions=[_version_out(v) for v in versions],
-        model=card(get_model(study.model_id)),
+        model=None if _advanced(study.model_id) else card(get_model(study.model_id)),
     )
 
 
 @router.post("/studies/{study_id}/versions", status_code=status.HTTP_201_CREATED)
 def create_version(study_id: uuid.UUID, body: VersionIn, ctx: Editor) -> VersionOut:
     study = _study(ctx, study_id)
+    if _advanced(study.model_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Étude avancée : utiliser /spec-versions.")
     previous = _versions(ctx, study.id)[0]
     model = get_model(study.model_id)
     return _version_out(_new_version(ctx, study, model, body, previous.number + 1, previous))
+
+
+# --- Études avancées : spécification complète (1D, cinétique, éléments finis) ----------------
+
+ADVANCED = "spec:"
+Spec = ModelSpec | FemStudy
+
+
+def _advanced(model_id: str) -> bool:
+    return model_id.startswith(ADVANCED)
+
+
+def _parse_spec(data: dict[str, Any]) -> Spec:
+    try:
+        if data.get("kind") == "fem":
+            return FemStudy.model_validate(data)
+        return ModelSpec.model_validate(data)
+    except ValidationError as e:
+        problems = [
+            f"{'.'.join(map(str, err['loc'])) or 'spec'} : "
+            f"{err['msg'].removeprefix('Value error, ')}"
+            for err in e.errors()[:20]
+        ]
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            {"message": "Spécification invalide.", "problems": problems},
+        ) from e
+
+
+def _kind(spec: Spec) -> str:
+    return ADVANCED + ("fem" if isinstance(spec, FemStudy) else spec.model.kind)
+
+
+def _spec_version(
+    ctx: OrgContext, study: Study, spec: Spec, number: int, comment: str
+) -> StudyVersion:
+    version = StudyVersion(
+        organization_id=ctx.org_id,
+        study_id=study.id,
+        number=number,
+        model_id=study.model_id,
+        model_version="spec-1",
+        parameters={},
+        initial_state={},
+        sources={},
+        spec=spec.model_dump(mode="json"),
+        comment=comment,
+        created_by=ctx.user.id,
+    )
+    ctx.db.add(version)
+    ctx.db.flush()
+    audit.record(
+        ctx.db,
+        "study.version_created",
+        org_id=ctx.org_id,
+        actor=ctx.user.id,
+        target_type="study",
+        target_id=study.id,
+        number=number,
+    )
+    return version
+
+
+@router.post("/projects/{project_id}/spec-studies", status_code=status.HTTP_201_CREATED)
+def create_spec_study(project_id: uuid.UUID, body: SpecStudyIn, ctx: Editor) -> StudyOut:
+    _project(ctx, project_id)
+    spec = _parse_spec(body.spec)
+    study = Study(
+        organization_id=ctx.org_id,
+        project_id=project_id,
+        name=body.name,
+        model_id=_kind(spec),
+        created_by=ctx.user.id,
+    )
+    ctx.db.add(study)
+    ctx.db.flush()
+    version = _spec_version(ctx, study, spec, 1, "Version initiale")
+    audit.record(
+        ctx.db,
+        "study.created",
+        org_id=ctx.org_id,
+        actor=ctx.user.id,
+        target_type="study",
+        target_id=study.id,
+        model=study.model_id,
+    )
+    return _study_out(study, version)
+
+
+@router.post("/studies/{study_id}/spec-versions", status_code=status.HTTP_201_CREATED)
+def create_spec_version(study_id: uuid.UUID, body: SpecVersionIn, ctx: Editor) -> VersionOut:
+    study = _study(ctx, study_id)
+    if not _advanced(study.model_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Étude de la bibliothèque : /versions.")
+    spec = _parse_spec(body.spec)
+    if _kind(spec) != study.model_id:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            {
+                "message": "Spécification invalide.",
+                "problems": [f"une nouvelle version garde le type de l'étude ({study.model_id})"],
+            },
+        )
+    previous = _versions(ctx, study.id)[0]
+    return _version_out(_spec_version(ctx, study, spec, previous.number + 1, body.comment))
+
+
+def _scenario_spec(version: StudyVersion, overrides: dict[str, float]) -> Spec:
+    """Spécification de la version avec les valeurs du scénario (source « user »)."""
+    spec = _parse_spec(version.spec or {})
+    problems = []
+    for path, value in overrides.items():
+        try:
+            spec = with_value(spec, path, value)
+        except (ValueError, ValidationError) as e:
+            problems.append(f"{path} : {str(e).splitlines()[0]}")
+    if problems:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            {"message": "Entrées invalides.", "problems": problems},
+        )
+    return spec
 
 
 @router.delete("/studies/{study_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -439,6 +584,19 @@ def delete_study(study_id: uuid.UUID, ctx: Editor) -> None:
 def create_scenario(version_id: uuid.UUID, body: ScenarioIn, ctx: Editor) -> ScenarioOut:
     version = _version(ctx, version_id)
     _study(ctx, version.study_id)  # étude non supprimée
+    if version.spec is not None:
+        if body.initial_state:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                {
+                    "message": "Entrées invalides.",
+                    "problems": [
+                        "étude avancée : modifier les valeurs par leur chemin (overrides)"
+                    ],
+                },
+            )
+        _scenario_spec(version, body.overrides)
+        return _add_scenario(ctx, version, body)
     model = get_model(version.model_id, version.model_version)
     try:
         validate(
@@ -449,6 +607,10 @@ def create_scenario(version_id: uuid.UUID, body: ScenarioIn, ctx: Editor) -> Sce
         )
     except ParameterError as e:
         raise _invalid(e) from e
+    return _add_scenario(ctx, version, body)
+
+
+def _add_scenario(ctx: OrgContext, version: StudyVersion, body: ScenarioIn) -> ScenarioOut:
     scenario = Scenario(
         organization_id=ctx.org_id,
         study_version_id=version.id,
@@ -519,6 +681,11 @@ def _run_spec(
 
 
 def _confidence(r: SimulationRun) -> ConfidenceOut:
+    if _advanced(r.model_id):
+        spec = _parse_spec(r.inputs["spec"])
+        reasons = list(assess(spec).reasons if isinstance(spec, ModelSpec) else illustrative(spec))
+        level = "exploratory" if reasons else "unverified"
+        return ConfidenceOut(level=level, label=CONFIDENCE_LABELS[level], reasons=reasons)
     if "spec" not in r.inputs:
         reasons = ["run antérieur au suivi des sources des valeurs"]
         return ConfidenceOut(
@@ -532,7 +699,6 @@ def _confidence(r: SimulationRun) -> ConfidenceOut:
 def start_run(scenario_id: uuid.UUID, ctx: Runner) -> RunSummary:
     scenario = _scenario(ctx, scenario_id)
     version = _version(ctx, scenario.study_version_id)
-    model = get_model(version.model_id, version.model_version)
     # Sérialise les lancements d'une même organisation : sans ce verrou, deux requêtes
     # simultanées comptent le même nombre de runs actifs et dépassent ensemble le quota.
     ctx.db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:org))"), {"org": str(ctx.org_id)})
@@ -549,6 +715,20 @@ def start_run(scenario_id: uuid.UUID, ctx: Runner) -> RunSummary:
             status.HTTP_429_TOO_MANY_REQUESTS,
             "Trop de runs en cours pour votre organisation. Patientez.",
         )
+    if version.spec is not None:
+        spec = _scenario_spec(version, scenario.overrides)
+        run = SimulationRun(
+            organization_id=ctx.org_id,
+            scenario_id=scenario.id,
+            status="queued",
+            queue="heavy" if isinstance(spec, FemStudy) else "fast",
+            model_id=version.model_id,
+            model_version=version.model_version,
+            requested_by=ctx.user.id,
+            inputs={"spec": spec.model_dump(mode="json")},
+        )
+        return _queued(ctx, run)
+    model = get_model(version.model_id, version.model_version)
     settings = SolverSettings(**scenario.settings)
     try:
         inputs = validate(
@@ -575,6 +755,10 @@ def start_run(scenario_id: uuid.UUID, ctx: Runner) -> RunSummary:
             "spec": _run_spec(model, version, scenario, inputs).model_dump(mode="json"),
         },
     )
+    return _queued(ctx, run)
+
+
+def _queued(ctx: OrgContext, run: SimulationRun) -> RunSummary:
     ctx.db.add(run)
     ctx.db.flush()
     audit.record(
@@ -639,7 +823,7 @@ def get_run(run_id: uuid.UUID, ctx: Viewer) -> RunDetail:
         result=r.result,
         cpu_seconds=r.cpu_seconds,
         confidence=_confidence(r),
-        model=card(get_model(r.model_id, r.model_version)),
+        model=None if _advanced(r.model_id) else card(get_model(r.model_id, r.model_version)),
     )
 
 
@@ -653,11 +837,15 @@ def export_run_csv(
     if r.status != "succeeded" or r.result is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Ce run n'a pas de résultat à exporter.")
     # Ordre du modèle : JSONB ne conserve pas l'ordre des clés.
-    names = [v.name for v in get_model(r.model_id, r.model_version).states]
+    names = (
+        sorted(r.result["series"])
+        if _advanced(r.model_id)
+        else [v.name for v in get_model(r.model_id, r.model_version).states]
+    )
     units = r.result["units"]
     buffer = io.StringIO()
-    # Uniquement des nombres et des noms de variables issus de la bibliothèque : pas de risque
-    # d'injection de formule à l'ouverture dans un tableur.
+    # Uniquement des nombres et des noms de séries (bibliothèque, ou noms validés de la spec) :
+    # pas de risque d'injection de formule à l'ouverture dans un tableur.
     semicolon = sep == "semicolon"
     writer = csv.writer(buffer, delimiter=";" if semicolon else ",")
     # Le format point-virgule vise Excel en français : virgule décimale.
@@ -679,6 +867,9 @@ def export_run_report(run_id: uuid.UUID, ctx: Viewer) -> Response:
     r = _run(ctx, run_id)
     if r.status != "succeeded" or r.result is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Ce run n'a pas de résultat à exporter.")
+    if _advanced(r.model_id):
+        # shortcut: rapport PDF des études avancées non fait ; prévu avec le dossier (1.11).
+        raise HTTPException(status.HTTP_409_CONFLICT, "Rapport PDF pas encore disponible ici.")
     scenario = _scenario(ctx, r.scenario_id)
     study = ctx.db.get_one(Study, _version(ctx, scenario.study_version_id).study_id)
     org = ctx.db.get_one(Organization, ctx.org_id)

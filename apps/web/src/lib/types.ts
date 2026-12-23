@@ -70,6 +70,7 @@ export type Version = {
   parameters: Record<string, number>;
   initial_state: Record<string, number>;
   sources: Record<string, ValueSource>;
+  spec: Record<string, unknown> | null; // étude avancée : spécification complète
   comment: string;
   created_at: string;
 };
@@ -83,7 +84,12 @@ export type Study = {
   latest_version: Version;
 };
 
-export type StudyDetail = Study & { versions: Version[]; model: ModelCard };
+// model : null pour une étude avancée (spécification complète, pas de fiche de bibliothèque).
+export type StudyDetail = Study & {
+  versions: Version[];
+  model: ModelCard | null;
+};
+export type LibraryStudy = StudyDetail & { model: ModelCard };
 
 export type SolverSettings = {
   horizon_s: number | null;
@@ -150,10 +156,16 @@ export type RunDetail = RunSummary & {
   result: {
     time_s?: number[]; // modèle dynamique
     position_m?: number[]; // modèle stationnaire
-    outputs?: Record<string, number>;
+    outputs?: Record<string, number | null>;
     series: Record<string, number[]>;
     units: Record<string, string>;
   } | null;
   cpu_seconds: number | null;
-  model: ModelCard;
+  model: ModelCard | null;
 };
+
+export type LibraryRun = RunDetail & { model: ModelCard };
+
+export const isLibraryStudy = (s: StudyDetail): s is LibraryStudy =>
+  s.model !== null;
+export const isLibraryRun = (r: RunDetail): r is LibraryRun => r.model !== null;

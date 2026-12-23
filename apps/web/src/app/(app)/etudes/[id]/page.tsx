@@ -27,9 +27,11 @@ import type {
   Project,
   RunSummary,
   Scenario,
+  LibraryStudy,
   StudyDetail,
   Version,
 } from "@/lib/types";
+import { isLibraryStudy } from "@/lib/types";
 
 const METHODS = ["RK45", "DOP853", "BDF", "Radau", "LSODA"];
 
@@ -44,6 +46,7 @@ export default function StudioPage() {
   if (!study.data || !scenarios.data) return <Loading />;
   const t = study.data;
   const latest = t.latest_version;
+  if (!isLibraryStudy(t)) return <AdvancedStudy study={t} />;
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -103,7 +106,7 @@ function VersionForm({
   study,
   onSaved,
 }: {
-  study: StudyDetail;
+  study: LibraryStudy;
   onSaved: () => Promise<void>;
 }) {
   const v = study.latest_version;
@@ -182,7 +185,7 @@ function ScenarioForm({
   version,
   onCreated,
 }: {
-  study: StudyDetail;
+  study: LibraryStudy;
   version: Version;
   onCreated: () => Promise<void>;
 }) {
@@ -363,5 +366,38 @@ function ScenarioItem({
         </ul>
       )}
     </li>
+  );
+}
+
+// shortcut: étude avancée affichée en lecture seule ; l'arbre du modèle et le panneau de
+// propriétés arrivent avec la tranche 1.9b.
+function AdvancedStudy({ study }: { study: StudyDetail }) {
+  const latest = study.latest_version;
+  return (
+    <div className="flex flex-col gap-6">
+      <div>
+        <Breadcrumb
+          items={[
+            { label: "Projets", href: "/projets" },
+            { label: "Projet", href: `/projets/${study.project_id}` },
+            { label: `${study.name} · version ${latest.number}` },
+          ]}
+        />
+        <h1 className="text-2xl font-semibold">{study.name}</h1>
+        <p className="text-text-muted">
+          Étude avancée ({study.model_id.replace("spec:", "")}) · version{" "}
+          {latest.number} du {fmtDate(latest.created_at)}
+        </p>
+      </div>
+      <Panel title="Spécification">
+        <p className="text-sm text-text-muted">
+          Cette étude se modifie pour l&apos;instant par l&apos;API ; son
+          éditeur arrive bientôt.
+        </p>
+        <pre className="mt-3 max-h-96 overflow-auto rounded border border-border-subtle bg-surface p-3 text-xs">
+          {JSON.stringify(latest.spec, null, 2)}
+        </pre>
+      </Panel>
+    </div>
   );
 }

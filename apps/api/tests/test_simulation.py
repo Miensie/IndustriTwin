@@ -185,7 +185,7 @@ def test_computation_has_no_network() -> None:
 def test_run_is_refused_when_isolation_is_required_but_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(worker, "_isolate", lambda _memory_mb: "none")
+    monkeypatch.setattr(worker, "_isolate", lambda _memory_mb, files_mb=0: "none")
     receiver, sender = mp.Pipe(duplex=False)
     worker._compute({}, "heated-tank", 1024, "required", sender)
     kind, message, _ = receiver.recv()

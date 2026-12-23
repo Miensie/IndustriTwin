@@ -144,6 +144,7 @@ class StudyVersion(Base):
     parameters: Mapped[dict[str, float]] = mapped_column(JSONB)
     initial_state: Mapped[dict[str, float]] = mapped_column(JSONB)
     sources: Mapped[dict[str, dict[str, str]]] = mapped_column(JSONB, default=dict)
+    spec: Mapped[dict[str, Any] | None] = mapped_column(JSONB)  # études avancées (0006)
     comment: Mapped[str] = mapped_column(String(500), default="")
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(
