@@ -12,6 +12,11 @@ const plexMono = IBM_Plex_Mono({
   weight: ["400", "500"],
 });
 
+// La langue (cookie, sinon Accept-Language) fixe <html lang> : la mise en page racine dépend de
+// la requête et ne peut pas avoir de coquille statique (Cache Components). Les pages restent
+// rendues en streaming à chaque requête, ce qu'elles étaient déjà pour l'espace connecté.
+export const instant = false;
+
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
   return {
