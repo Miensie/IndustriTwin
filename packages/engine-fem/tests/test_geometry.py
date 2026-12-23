@@ -236,5 +236,5 @@ def test_empty_selection_and_oversized_mesh_are_refused() -> None:
 def test_mesher_crash_reports_its_cause(monkeypatch: pytest.MonkeyPatch) -> None:
     """Mailleur qui ne démarre pas (bibliothèque système absente, comme en CI sans libGLU)."""
     monkeypatch.setattr("sys.executable", "/bin/sh")  # « sh -m … » échoue, message sur stderr
-    with pytest.raises(MeshError, match="cannot open engine_fem.gmsh_runner"):
+    with pytest.raises(MeshError, match=r"cannot open engine_fem\.gmsh_runner"):
         build_mesh(Geometry.model_validate(MOULE))
