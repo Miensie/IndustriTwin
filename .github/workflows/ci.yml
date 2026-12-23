@@ -44,7 +44,9 @@ jobs:
       - run: uv run mypy packages/sim-core apps/api
       - run: uv run pytest
       - name: Audit des dépendances
-        run: uv export --locked --no-hashes --no-emit-workspace -o requirements-audit.txt && uvx pip-audit -r requirements-audit.txt
+        # CVE-2026-137940 (Pillow, ImageMath) : aucune version corrigée publiée ; ImageMath n'est
+        # appelé ni par Matprocess ni par WeasyPrint. Retirer l'exception dès la version corrigée.
+        run: uv export --locked --no-hashes --no-emit-workspace -o requirements-audit.txt && uvx pip-audit -r requirements-audit.txt --ignore-vuln CVE-2026-137940
 
   web:
     runs-on: ubuntu-latest
