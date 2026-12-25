@@ -75,7 +75,7 @@ def test_every_french_message_has_an_english_translation() -> None:
         f"{p.relative_to(ROOT)}: {text!r}"
         for src in SOURCES
         for p in src.rglob("*.py")
-        if p.name != "messages_en.py"
+        if p.name not in ("messages_en.py", "copilot_prompts.py")  # catalogue ; textes du modèle
         for text in _texts(p)
         if text not in CATALOG and text not in NOT_MESSAGES
     }

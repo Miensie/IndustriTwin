@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.middleware.base import RequestResponseEndpoint
 
-from industria_api import auth, library, orgs, projects, studies
+from industria_api import auth, copilot, library, orgs, projects, studies
 from industria_api.i18n import LOCALE, locale_from, tr, tr_any
 
 app = FastAPI(title="Matprocess API", version="0.1.0")
@@ -18,6 +18,7 @@ app.include_router(orgs.router)
 app.include_router(projects.router)
 app.include_router(library.router)
 app.include_router(studies.router)
+app.include_router(copilot.router)
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 CSRF_HEADER, CSRF_VALUE = "x-requested-with", "industria"

@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     # Processus de calcul coupé du réseau (espace de noms Linux). « best_effort » : calcul quand
     # même si le noyau le refuse (développement, CI) ; l'isolement obtenu est noté dans le run.
     run_network_isolation: Literal["required", "best_effort"] = "required"
+    # Copilote (docs/v2-simulation/06) : sans clé, le copilote répond « non configuré ».
+    anthropic_api_key: str | None = None
+    copilot_model: str = "claude-sonnet-5-5"
+    copilot_max_steps: int = 12  # appels au modèle par message de l'utilisateur
 
 
 @lru_cache
