@@ -12,6 +12,7 @@ from industria_api import audit
 from industria_api.config import get_settings
 from industria_api.db import set_tenant
 from industria_api.deps import DB, CurrentAuth, client_ip, now
+from industria_api.i18n import tr
 from industria_api.mail import Email, get_mailer
 from industria_api.security import (
     PASSWORD_MAX,
@@ -138,7 +139,11 @@ def _send_verification(db: DB, user: User) -> None:
     token = _issue_token(db, user, "verify_email", settings.verify_email_minutes)
     link = f"{settings.app_base_url}/verifier-email?token={token}"
     get_mailer().send(
-        Email(user.email, "Confirmez votre adresse e-mail", f"Confirmez votre adresse : {link}")
+        Email(
+            user.email,
+            tr("Confirmez votre adresse e-mail"),
+            tr(f"Confirmez votre adresse : {link}"),
+        )
     )
 
 
@@ -155,9 +160,11 @@ def signup(body: SignupIn, request: Request, db: DB) -> dict[str, str]:
             get_mailer().send(
                 Email(
                     existing.email,
-                    "Tentative d'inscription",
-                    "Un compte existe déjà avec cette adresse. Connectez-vous ou utilisez "
-                    "« Mot de passe oublié ».",
+                    tr("Tentative d'inscription"),
+                    tr(
+                        "Un compte existe déjà avec cette adresse. Connectez-vous ou utilisez "
+                        "« Mot de passe oublié »."
+                    ),
                 )
             )
         return ACCEPTED
@@ -259,9 +266,11 @@ def password_reset_request(body: ResetRequestIn, request: Request, db: DB) -> di
         get_mailer().send(
             Email(
                 user.email,
-                "Réinitialisation du mot de passe",
-                f"Lien valable {settings.reset_password_minutes} minutes : {link}\n"
-                "Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.",
+                tr("Réinitialisation du mot de passe"),
+                tr(
+                    f"Lien valable {settings.reset_password_minutes} minutes : {link}\n"
+                    "Si vous n'êtes pas à l'origine de cette demande, ignorez ce message."
+                ),
             )
         )
         audit.record(db, "auth.password_reset_requested", actor=user.id, ip=client_ip(request))

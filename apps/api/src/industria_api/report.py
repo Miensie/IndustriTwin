@@ -12,6 +12,7 @@ from typing import Any, cast
 from sim_core.contract import Model, Variable
 from weasyprint import HTML
 
+from industria_api.i18n import LOCALE, tr
 from industria_api.library import pretty_unit
 from industria_api.tables import SimulationRun
 
@@ -23,8 +24,9 @@ PROFILE_HEAD = ["Profil", "En x = 0", "En x = L", "Min", "Max", "Unité"]
 
 
 def _n(x: float) -> str:
-    """Nombre au format français, 6 chiffres significatifs."""
-    return f"{x:.6g}".replace(".", ",").replace("-", "\u2212")  # signe moins typographique
+    """Nombre à 6 chiffres significatifs, virgule décimale en français."""
+    text = f"{x:.6g}" if LOCALE.get() == "en" else f"{x:.6g}".replace(".", ",")
+    return text.replace("-", "\u2212")  # signe moins typographique
 
 
 def _svg(
@@ -77,24 +79,24 @@ def _svg(
 
 
 def _table(caption: str, head: list[str], rows: list[list[str]]) -> str:
-    th = "".join(f'<th scope="col">{escape(c)}</th>' for c in head)
+    th = "".join(f'<th scope="col">{escape(tr(c))}</th>' for c in head)
     body = "".join(
         "<tr>" + f'<th scope="row">{r[0]}</th>' + "".join(f"<td>{c}</td>" for c in r[1:]) + "</tr>"
         for r in rows
     )
     return (
-        f"<table><caption>{escape(caption)}</caption><thead><tr>{th}</tr></thead>"
+        f"<table><caption>{escape(tr(caption))}</caption><thead><tr>{th}</tr></thead>"
         f"<tbody>{body}</tbody></table>"
     )
 
 
 def _items(title: str, items: tuple[str, ...]) -> str:
-    lis = "".join(f"<li>{escape(i)}</li>" for i in items)
-    return f"<h2>{escape(title)}</h2><ul>{lis}</ul>"
+    lis = "".join(f"<li>{escape(tr(i))}</li>" for i in items)
+    return f"<h2>{escape(tr(title))}</h2><ul>{lis}</ul>"
 
 
 def _var(v: Variable) -> str:
-    return f"{escape(v.description)} ({escape(v.name)})"
+    return f"{escape(tr(v.description))} ({escape(v.name)})"
 
 
 def build_html(
@@ -106,30 +108,33 @@ def build_html(
     spatial = "position_m" in result  # modèle stationnaire : profils le long de x
     t: list[float] = result["position_m"] if spatial else result["time_s"]
     axis_label = "x [m]" if spatial else "t [s]"
-    along = "de la position le long de l'échange" if spatial else "du temps"
+    along = tr("de la position le long de l'échange") if spatial else tr("du temps")
     series: dict[str, list[float]] = result["series"]
     groups: dict[str, list[Variable]] = {}
     for v in model.states:
         groups.setdefault(v.unit, []).append(v)
 
     meta = [
-        ["Organisation", escape(org)],
-        ["Étude", escape(study)],
-        ["Scénario", escape(scenario)],
-        ["Modèle", f"{escape(model.title)} ({escape(model.id)}, version {escape(model.version)})"],
-        ["Statut de confiance", escape(confidence)],
-        ["Run lancé le", f"{run.queued_at:%d/%m/%Y %H:%M} UTC"],
-        ["Rapport généré le", f"{datetime.now(UTC):%d/%m/%Y %H:%M} UTC"],
-        ["sim-core", escape(run.sim_core_version or "—")],
-        ["Empreinte", f'<span class="mono">{escape(run.fingerprint or "—")}</span>'],
+        [tr("Organisation"), escape(org)],
+        [tr("Étude"), escape(study)],
+        [tr("Scénario"), escape(scenario)],
+        [
+            tr("Modèle"),
+            f"{escape(tr(model.title))} ({escape(model.id)}, version {escape(model.version)})",
+        ],
+        [tr("Statut de confiance"), escape(tr(confidence))],
+        [tr("Run lancé le"), f"{run.queued_at:%d/%m/%Y %H:%M} UTC"],
+        [tr("Rapport généré le"), f"{datetime.now(UTC):%d/%m/%Y %H:%M} UTC"],
+        [tr("sim-core"), escape(run.sim_core_version or "—")],
+        [tr("Empreinte"), f'<span class="mono">{escape(run.fingerprint or "—")}</span>'],
     ]
     values = [
-        [_var(v), "Paramètre", _n(inputs["parameters"][v.name]), escape(pretty_unit(v.unit))]
+        [_var(v), tr("Paramètre"), _n(inputs["parameters"][v.name]), escape(pretty_unit(v.unit))]
         for v in model.parameters
     ] + [
         [
             _var(v),
-            "Condition initiale",
+            tr("Condition initiale"),
             _n(inputs["initial_state"][v.name]),
             escape(pretty_unit(v.unit)),
         ]
@@ -156,17 +161,18 @@ def build_html(
     figures = []
     for raw_unit, vars_ in groups.items():
         unit = pretty_unit(raw_unit)
-        title = ", ".join(v.description for v in vars_)
+        title = ", ".join(tr(v.description) for v in vars_)
         legend = " ; ".join(
-            f"{v.name} en {'pointillés' if i % 2 else 'trait plein'}" for i, v in enumerate(vars_)
+            tr(f"{v.name} en pointillés") if i % 2 else tr(f"{v.name} en trait plein")
+            for i, v in enumerate(vars_)
         )
-        alt = (
+        alt = tr(
             f"Courbe de {title} en {unit} en fonction {along}, de {_n(series[vars_[0].name][0])}"
             f" à {_n(series[vars_[0].name][-1])} {unit}. {legend}. Valeurs dans le tableau suivant."
         )
         img = _svg(title, unit, t, [(v.name, series[v.name]) for v in vars_], spatial=spatial)
         data = _table(
-            f"{title} : valeurs échantillonnées ({len(idx)} points sur {len(t)})",
+            tr(f"{title} : valeurs échantillonnées ({len(idx)} points sur {len(t)})"),
             [axis_label, *(f"{v.name} [{pretty_unit(v.unit)}]" for v in vars_)],
             [[_n(t[i]), *(_n(series[v.name][i]) for v in vars_)] for i in idx],
         )
@@ -175,11 +181,26 @@ def build_html(
             f"<figcaption>{escape(title)} [{escape(unit)}]</figcaption></figure>{data}"
         )
 
-    warnings = "".join(f"<li>{escape(w['message'])}</li>" for w in run.warnings or [])
+    warnings = "".join(f"<li>{escape(tr(w['message']))}</li>" for w in run.warnings or [])
     equations = "".join(f'<p class="mono">{escape(eq)}</p>' for eq in model.equations)
+    scope = (
+        f"{model.title} est un modèle simplifié, valable dans le domaine indiqué et sous les "
+        "hypothèses listées plus bas. Ce rapport ne constitue ni une simulation certifiée ni une "
+        "garantie de comportement de l'installation réelle."
+    )
+    method = escape(str(solver.get("method", "—")))
+    state = "réussi" if run.status == "succeeded" else run.status
+    detail = (
+        "régime stationnaire, solution analytique"
+        if spatial
+        else f"méthode {method} · {solver.get('steps', '—')} pas · "
+        f"{solver.get('rhs_evaluations', '—')} évaluations · tolérances relative {s['rtol']} "
+        f"et absolue {s['atol']}"
+    )
+    status = f"Statut : {state} · {detail}"
     return f"""<!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8">
-<title>Rapport de simulation : {escape(scenario)}</title>
+<html lang="{LOCALE.get()}"><head><meta charset="utf-8">
+<title>{escape(tr(f"Rapport de simulation : {scenario}"))}</title>
 <meta name="author" content="Matprocess">
 <style>
   @page {{ size: A4; margin: 18mm 16mm;
@@ -196,30 +217,21 @@ def build_html(
   .scope {{ border: 0.8pt solid #b45309; padding: 2mm 3mm; }}
   figure {{ margin: 3mm 0; }} img {{ width: 100%; }}
 </style></head><body>
-<h1>Rapport de simulation : {escape(scenario)}</h1>
+<h1>{escape(tr(f"Rapport de simulation : {scenario}"))}</h1>
 {_table("Identification", ["Champ", "Valeur"], meta)}
-<p class="scope"><strong>Portée.</strong> {escape(model.title)} est un modèle simplifié,
-valable dans le domaine indiqué et sous les hypothèses listées plus bas.
-Ce rapport ne constitue ni une simulation certifiée ni une garantie
-de comportement de l'installation réelle.</p>
-<h2>État du calcul</h2>
-<p>Statut : {"réussi" if run.status == "succeeded" else escape(run.status)} · {
-        "régime stationnaire, solution analytique"
-        if spatial
-        else f"méthode {escape(str(solver.get('method', '—')))} · {solver.get('steps', '—')} pas · "
-        f"{solver.get('rhs_evaluations', '—')} évaluations · tolérances relative {s['rtol']} "
-        f"et absolue {s['atol']}"
-    }.</p>
-{f"<h2>Avertissements de domaine</h2><ul>{warnings}</ul>" if warnings else ""}
-<h2>Entrées</h2>
+<p class="scope"><strong>{tr("Portée.")}</strong> {escape(tr(scope))}</p>
+<h2>{tr("État du calcul")}</h2>
+<p>{escape(tr(status))}.</p>
+{f"<h2>{tr('Avertissements de domaine')}</h2><ul>{warnings}</ul>" if warnings else ""}
+<h2>{tr("Entrées")}</h2>
 {_table("Paramètres" if spatial else "Paramètres et conditions initiales", INPUT_HEAD, values)}
-<p>{"" if spatial else f"Horizon {_n(s['horizon_s'] / 3600)} h · "}{s["n_points"]} points.</p>
-<h2>Résultats</h2>
+<p>{"" if spatial else tr(f"Horizon {_n(s['horizon_s'] / 3600)} h · ")}{s["n_points"]} points.</p>
+<h2>{tr("Résultats")}</h2>
 {_table("Grandeurs calculées", ["Grandeur", "Valeur", "Unité"], computed) if computed else ""}
 {_table("Synthèse par variable", PROFILE_HEAD if spatial else SUMMARY_HEAD, summary)}
 {"".join(figures)}
-<h2>Équations</h2>
-<p>Notation LaTeX :</p>{equations}
+<h2>{tr("Équations")}</h2>
+<p>{tr("Notation LaTeX :")}</p>{equations}
 {_items("Hypothèses", model.assumptions)}
 {_items("Limites", model.limits)}
 {_items("Références", model.references)}

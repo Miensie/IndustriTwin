@@ -9,6 +9,7 @@ from sim_core.contract import Model, Variable
 from sim_core.models import LIBRARY
 
 from industria_api.deps import current_auth
+from industria_api.i18n import tr
 
 router = APIRouter(prefix="/api/library", tags=["library"], dependencies=[Depends(current_auth)])
 
@@ -62,7 +63,7 @@ def _variable(v: Variable) -> VariableOut:
         name=v.name,
         symbol=v.symbol,
         unit=pretty_unit(v.unit),
-        description=v.description,
+        description=tr(v.description),
         default=v.default,
         bounds=(_finite(v.bounds[0]), _finite(v.bounds[1])),
         valid_range=v.valid_range,
@@ -74,14 +75,14 @@ def card(model: Model) -> ModelCard:
     return ModelCard(
         id=model.id,
         version=model.version,
-        title=model.title,
+        title=tr(model.title),
         sector=model.sector,
         level=model.level,
-        summary=model.summary,
+        summary=tr(model.summary),
         equations=list(model.equations),
-        assumptions=list(model.assumptions),
-        limits=list(model.limits),
-        references=list(model.references),
+        assumptions=[tr(a) for a in model.assumptions],
+        limits=[tr(x) for x in model.limits],
+        references=[tr(x) for x in model.references],
         parameters=[_variable(v) for v in model.parameters],
         states=[_variable(v) for v in model.states],
         default_horizon_s=model.default_horizon_s,

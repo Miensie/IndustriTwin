@@ -13,6 +13,7 @@ from industria_api import audit
 from industria_api.config import get_settings
 from industria_api.db import set_tenant
 from industria_api.deps import CurrentAuth, OrgContext, client_ip, now, require
+from industria_api.i18n import tr
 from industria_api.mail import Email, get_mailer
 from industria_api.security import Permission, Role, new_token, token_hash
 from industria_api.tables import (
@@ -163,8 +164,8 @@ def invite(body: InvitationIn, ctx: MemberManager) -> InvitationOut:
     get_mailer().send(
         Email(
             body.email,
-            f"Invitation à rejoindre {org.name}",
-            f"{ctx.user.name} vous invite à rejoindre {org.name} sur Matprocess : {link}",
+            tr(f"Invitation à rejoindre {org.name}"),
+            tr(f"{ctx.user.name} vous invite à rejoindre {org.name} sur Matprocess : {link}"),
         )
     )
     audit.record(

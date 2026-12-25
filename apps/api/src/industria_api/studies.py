@@ -26,6 +26,7 @@ from sqlalchemy import func, select, text
 from industria_api import audit, report
 from industria_api.config import get_settings
 from industria_api.deps import OrgContext, now, require
+from industria_api.i18n import tr, tr_any
 from industria_api.library import ModelCard, card, get_model
 from industria_api.security import Permission
 from industria_api.tables import Organization, Project, Scenario, SimulationRun, Study, StudyVersion
@@ -283,7 +284,7 @@ def _run_summary(r: SimulationRun) -> RunSummary:
         queued_at=r.queued_at,
         started_at=r.started_at,
         finished_at=r.finished_at,
-        error=r.error,
+        error=tr(r.error) if r.error else None,
     )
 
 
@@ -808,6 +809,7 @@ def get_run(run_id: uuid.UUID, ctx: Viewer) -> RunDetail:
     r = _run(ctx, run_id)
     scenario = _scenario(ctx, r.scenario_id)
     study = ctx.db.get_one(Study, _version(ctx, scenario.study_version_id).study_id)
+    confidence = _confidence(r)
     return RunDetail(
         **_run_summary(r).model_dump(),
         study_id=study.id,
@@ -818,11 +820,14 @@ def get_run(run_id: uuid.UUID, ctx: Viewer) -> RunDetail:
         inputs=r.inputs,
         sim_core_version=r.sim_core_version,
         fingerprint=r.fingerprint,
-        solver_report=r.solver_report,
-        warnings=r.warnings or [],
+        # Messages enregistrés en français par le worker : traduits à la lecture.
+        solver_report=tr_any(r.solver_report),
+        warnings=[{**w, "message": tr(w["message"])} for w in r.warnings or []],
         result=r.result,
         cpu_seconds=r.cpu_seconds,
-        confidence=_confidence(r),
+        confidence=confidence.model_copy(
+            update={"label": tr(confidence.label), "reasons": [tr(x) for x in confidence.reasons]}
+        ),
         model=None if _advanced(r.model_id) else card(get_model(r.model_id, r.model_version)),
     )
 

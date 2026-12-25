@@ -35,6 +35,7 @@ select = ["E", "F", "W", "I", "B", "UP", "N", "S", "RUF"]
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "S105", "S106"]  # mots de passe factices des tests
 "packages/engine-fem/**" = ["N806"]  # notation des éléments finis : matrices K, M, F, champs T, U
+"apps/api/src/industria_api/messages_en.py" = ["E501", "RUF001"]  # catalogue : une traduction par ligne, guillemets typographiques
 
 [tool.pytest.ini_options]
 testpaths = ["packages/sim-core/tests", "packages/engine-fem/tests", "apps/api/tests"]

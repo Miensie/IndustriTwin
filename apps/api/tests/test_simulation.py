@@ -326,6 +326,17 @@ def test_pdf_report_is_tagged_and_escaped(register: Register) -> None:
     )
     assert "<script>" not in html and "&lt;script&gt;" in html and "&lt;b&gt;" in html
     assert "domaine validé" in html and 'alt="Courbe de' in html
+    from industria_api.i18n import LOCALE
+
+    token = LOCALE.set("en")
+    try:
+        english = build_html(
+            run, LIBRARY["heated-tank"], study="T", scenario="S", org="O", confidence="C"
+        )
+    finally:
+        LOCALE.reset(token)
+    assert 'lang="en"' in english and "Simulation report: S" in english
+    assert 'alt="Curve of' in english and "Courbe" not in english and "Statut" not in english
     other = register("bob@b.example", "B")
     assert other.get(f"/api/runs/{pending['id']}/report.pdf").status_code == 404
 
