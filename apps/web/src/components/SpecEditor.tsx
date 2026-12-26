@@ -54,7 +54,7 @@ const LABELS: Record<string, string> = {
   h: msg("Coefficient d'échange h"),
 };
 
-const SOURCES: Record<string, string> = {
+export const SOURCES: Record<string, string> = {
   user: msg("Saisie par l'utilisateur"),
   material_db: msg("Base de matériaux"),
   dataset: msg("Jeu de données"),

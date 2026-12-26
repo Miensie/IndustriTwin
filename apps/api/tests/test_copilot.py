@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from industria_api import copilot, worker
+from industria_api.config import get_settings
 from industria_api.main import app
 from support import FakeMailer, Register
 from test_rbac import join
@@ -94,7 +95,11 @@ def send(client: TestClient, conv: str, text: str) -> dict[str, Any]:
     return dict(r.json())
 
 
-def test_copilot_needs_a_key(register: Register) -> None:
+def test_copilot_needs_a_key(register: Register, monkeypatch: pytest.MonkeyPatch) -> None:
+    no_key = get_settings().model_copy(update={"anthropic_api_key": None})
+    monkeypatch.setattr(
+        "industria_api.copilot.get_settings", lambda: no_key
+    )  # même si .env a une clé
     client = register("eng@a.example")
     r = client.post(
         f"/api/copilot/conversations/{conversation(client)}/messages", json={"text": "Bonjour"}
@@ -143,8 +148,15 @@ def test_builds_and_runs_a_study_only_after_confirmation(
 
     detail = client.get(f"/api/copilot/conversations/{conv}").json()
     assert detail["title"].startswith("Décroissance")
-    assert any("[Confirmé par l'utilisateur]" in m["text"] for m in detail["messages"])
-    assert [a["tool"] for a in detail["actions"]][-1] == "answer_check"
+    assert [m["role"] for m in detail["messages"]].count("user") == 3  # notes masquées
+    assert not any("[Matprocess]" in m["text"] for m in detail["messages"])
+    assert [a["tool"] for m in detail["messages"] for a in m["actions"]] == [
+        "create_spec_study",
+        "create_scenario",
+        "start_run",
+        "get_run",
+    ]
+    assert [m["unsourced"] for m in detail["messages"]][-1] == ["0,42"]
 
 
 def test_values_must_come_from_the_user(register: Register, llm: ScriptedLLM) -> None:
@@ -186,4 +198,38 @@ def test_numbers_check() -> None:
     assert copilot.unsourced("cœur à 61 °C", [60.0]) == ["61"]
     run = "run 0194a3b2-1c2d-7e3f-8a9b-0123456789ab"
     assert copilot.unsourced(f"{run} : 1e-2 1/s", [0.01]) == []
-    assert copilot.source_problems(DECAY, [25, 1, 0.01, 100], None) == []
+    assert copilot.unsourced("run 0194a3b2, 1 200 W, 1,2 × 10⁻⁴ m²/s", [1200, 1.2e-4]) == []
+    assert copilot.source_problems(DECAY, copilot.stated(ASK), None) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "value", "unit", "ok"),
+    [
+        ("épaisseur 5 mm", 5, "mm", True),
+        ("épaisseur 5mm", 0.005, "m", True),  # conversion exacte
+        ("épaisseur 5 mm", 5, "m", False),  # bon nombre, mauvaise unité
+        ("à 25 °C", 298.15, "K", True),
+        ("à 25 °C", 25, "K", False),
+        ("D = 1,2×10⁻⁴ m²/s", 1.2e-4, "m**2/s", True),
+        ("h = 1 500 W/(m²·K)", 1500, "W/m**2/K", True),
+        ("pendant 2 heures", 7200, "s", True),
+        ("une épaisseur de 5", 5, "mm", True),  # sans unité : la valeur suffit
+        ("épaisseur 5 mm", 6, "mm", False),
+    ],
+)
+def test_user_values_are_compared_with_their_unit(
+    text: str, value: float, unit: str, ok: bool
+) -> None:
+    assert (copilot.source_problems({"x": q(value, unit)}, copilot.stated(text), None) == []) is ok
+
+
+def test_an_empty_model_reply_does_not_block_the_conversation(
+    register: Register, llm: ScriptedLLM
+) -> None:
+    client = register("eng@a.example")
+    conv = conversation(client)
+    llm.steps = [lambda _: [], say("Bonjour.")]
+    assert client.get("/api/copilot/conversations").json() == []  # vide : pas listée
+    assert "Reformulez" in send(client, conv, "Bonjour")["text"]
+    assert send(client, conv, "Bonjour ?")["text"] == "Bonjour."
+    assert [c["title"] for c in client.get("/api/copilot/conversations").json()] == ["Bonjour"]

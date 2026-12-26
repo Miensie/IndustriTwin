@@ -66,4 +66,6 @@ Le test parcourt l'application dans un navigateur (inscription, jumeau, deux sc�
 npm --prefix apps/web run e2e
 ```
 
+Le parcours du copilote est ignoré par défaut. Pour l'inclure, lancer l'API avec `ANTHROPIC_API_KEY=factice` et `ANTHROPIC_URL=http://127.0.0.1:8099/v1/messages`, et le test avec `E2E_COPILOT=1` : le test joue alors un modèle de langage scripté sur ce port.
+
 Si le site n'écoute pas sur le port 3000, définir `E2E_BASE_URL` (par exemple `http://localhost:3001`).

@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { copilotModel } from "./copilot-model";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -241,6 +242,43 @@ test("parcours complet : compte, étude, deux scénarios, comparaison, exports",
   await page.getByRole("button", { name: "Lancer le calcul" }).click();
   await waitForRun(page);
   await expect(page.getByText(/^4,41[56]\d* s$/)).toBeVisible();
+
+  // Copilote : modèle de langage scripté (voir copilot-model.ts), API, worker et site réels.
+  if (process.env.E2E_COPILOT) {
+    const model = await copilotModel();
+    try {
+      const granule = page.url();
+      await page.getByRole("button", { name: "Copilote" }).click();
+      const panel = page.getByRole("complementary", { name: "Copilote" });
+      await expectAccessible(page, "copilote, panneau vide");
+      await panel
+        .getByLabel("Votre message")
+        .fill("Décroissance A -> à 25 °C, k = 0,01 1/s, A initial 1 mol/m³, sur 100 s.");
+      await panel.getByRole("button", { name: "Envoyer" }).click();
+      await expect(panel.getByText("version 1), scénario « Référence »")).toBeVisible();
+      await panel.getByText("Valeurs écrites par le copilote, à vérifier").click();
+      await expect(panel.getByText(/parameters\.k = 0,01 1\/s/)).toBeVisible();
+      expect(page.url()).toBe(granule); // rien n'est lancé sans confirmation
+      await expectAccessible(page, "copilote, lancement à confirmer");
+      await panel.getByRole("button", { name: "Confirmer et lancer" }).click();
+      await expect(page).not.toHaveURL(granule);
+      await waitForRun(page);
+      await panel.getByLabel("Votre message").fill("Que vaut A à la fin ?");
+      await panel.getByRole("button", { name: "Envoyer" }).click();
+      await expect(panel.getByText("A vaut 0.368 mol/m³, contre 0.42 attendu.")).toBeVisible();
+      await expect(panel.getByText("à vérifier : 0.42")).toBeVisible();
+      await expectAccessible(page, "copilote, réponse");
+      // Téléphone : l'en-tête tient dans la largeur.
+      await page.setViewportSize({ width: 390, height: 780 });
+      await expect(page.getByRole("button", { name: "Se déconnecter" })).toBeInViewport({ ratio: 1 });
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await panel.getByRole("button", { name: "Fermer" }).click();
+      await expect(panel).toHaveCount(0);
+      await page.goto(granule);
+    } finally {
+      model.close();
+    }
+  }
 
   // Anglais : bascule depuis l'en-tête, la page se recharge dans la langue choisie.
   await page.getByRole("button", { name: "English" }).click();

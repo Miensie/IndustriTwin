@@ -28,8 +28,9 @@ import numpy as np
 from engine_fem.study import FemStudy
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from sim_core.contract import UNITS
 from sim_core.spec import ModelSpec
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from industria_api import library, projects, studies
 from industria_api.config import get_settings
@@ -48,34 +49,36 @@ Runner = Annotated[OrgContext, Depends(require(Permission.RUN_SIMULATIONS))]
 # --- Passerelle vers le modèle de langage ------------------------------------------------------
 
 LLM = Callable[[str, list[dict[str, Any]], list[dict[str, Any]]], dict[str, Any]]
-ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 
 
 def anthropic_llm(
     system: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    """Un appel à l'API Messages d'Anthropic ; consigne système en cache (même texte à chaque
-    appel d'une conversation)."""
+    """Un appel à l'API Messages d'Anthropic. Deux points de cache : les outils et la consigne
+    (identiques à chaque appel), puis la conversation (relue à chaque étape)."""
     s = get_settings()
+    *before, last = messages
+    *blocks, end = last["content"]
+    cached = {**last, "content": [*blocks, {**end, "cache_control": {"type": "ephemeral"}}]}
     body = {
         "model": s.copilot_model,
-        "max_tokens": 4096,
+        "max_tokens": 16000,  # réflexion du modèle comprise
         "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
         "tools": tools,
-        "messages": messages,
+        "messages": [*before, cached],
     }
-    request = urllib.request.Request(  # URL fixe en https
-        ANTHROPIC_URL,
+    request = urllib.request.Request(  # noqa: S310  # adresse de la configuration du serveur
+        s.anthropic_url,
         data=json.dumps(body).encode(),
         headers={
             "x-api-key": s.anthropic_api_key or "",
-            "anthropic-version": "2023-06-01",
+            "anthropic-version": "2026-10-21",
             "content-type": "application/json",
         },
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=120) as response:  # noqa: S310
+        with urllib.request.urlopen(request, timeout=300) as response:  # noqa: S310
             reply: dict[str, Any] = json.load(response)
             return reply
     except urllib.error.HTTPError as e:
@@ -97,19 +100,58 @@ def get_llm() -> LLM:
 
 # --- Garde-fous sur les nombres ----------------------------------------------------------------
 
-_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
-_NUMBER = re.compile(r"(?<![\w.,])[-\u2212]?\d+(?:[.,]\d+)?(?:[eE][-+\u2212]?\d+)?(?!\w)")
+# Identifiants (complets ou abrégés à 8 caractères, « run 0194a3b2 ») : pas des nombres.
+_ID = re.compile(r"\b0[0-9a-f]{7}(?:(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?\b", re.I)
+_SUPERSCRIPT = re.compile("[⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+")
+_NORMAL = str.maketrans("⁻⁰¹²³⁴⁵⁶⁷⁸⁹", "-0123456789")
+_NUMBER = re.compile(
+    r"(?<![\w.,^])(?:10\^-?\d+|"  # 10^-3
+    r"-?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?"  # 1 200 ; 0,01
+    r"(?:e[-+]?\d+|\s*[×x·*]\s*10(?:\^|(?=-))-?\d+)?)(?!\d)",  # 1e-4 ; 1,2x10^-4
+    re.I,
+)
+# Unité écrite juste après un nombre ; exposants d'un chiffre (texte libre analysé par pint).
+_FACTOR = r"[°A-Za-zµμΩ]+(?:(?:\^|\*\*)?-?\d)?"
+_UNIT = re.compile(rf"\s?((?:1/)?\(?{_FACTOR}(?:[/·*]\(?{_FACTOR}\)?)*)")
+_FRENCH_UNITS = {"seconde": "s", "secondes": "s", "heure": "h", "heures": "h"} | {
+    "jour": "day",
+    "jours": "day",
+}
+
+
+def _plain(text: str) -> str:
+    text = _SUPERSCRIPT.sub(lambda m: "^" + m.group().translate(_NORMAL), text)
+    return _ID.sub(" ", text.replace("\u2212", "-"))
+
+
+def _parse(token: str) -> tuple[float, float]:
+    """Valeur et demi-pas d'arrondi d'un nombre tel qu'il est écrit."""
+    plain = re.sub(r"[ \u00a0\u202f]", "", token.lower()).replace(",", ".")
+    plain = re.sub(r"[×x·*]10\^?", "e", plain)
+    if plain.startswith("10^"):
+        plain = "1e" + plain[3:]
+    mantissa, _, exponent = plain.partition("e")
+    decimals = len(mantissa.partition(".")[2])
+    return float(plain), 0.5 * 10.0 ** (int(exponent or 0) - decimals)
 
 
 def numbers(text: str) -> list[tuple[str, float, float]]:
-    """(texte, valeur, demi-pas d'arrondi) de chaque nombre écrit, virgule décimale comprise."""
+    """(texte, valeur, demi-pas d'arrondi) de chaque nombre écrit."""
+    return [(m.group(), *_parse(m.group())) for m in _NUMBER.finditer(_plain(text))]
+
+
+Stated = tuple[float, str]  # valeur et unité écrites par l'utilisateur (« » si non reconnue)
+
+
+def stated(text: str) -> list[Stated]:
+    text = _plain(text)
     out = []
-    for m in _NUMBER.finditer(_UUID.sub(" ", text)):
-        token = m.group()
-        plain = token.replace("\u2212", "-").replace(",", ".")
-        mantissa, _, exponent = plain.lower().partition("e")
-        decimals = len(mantissa.partition(".")[2])
-        out.append((token, float(plain), 0.5 * 10.0 ** (int(exponent or 0) - decimals)))
+    for m in _NUMBER.finditer(text):
+        unit = _UNIT.match(text, m.end())
+        name = unit.group(1) if unit else ""
+        name = _FRENCH_UNITS.get(name, name).replace("°", "deg").replace("·", "*")
+        name = re.sub(r"(?<=[A-Za-zµμΩ])\^?(-?\d)", r"**\1", name)
+        out.append((_parse(m.group())[0], name))
     return out
 
 
@@ -149,17 +191,28 @@ def _assumptions(node: Any) -> Iterator[dict[str, Any]]:
             yield from _assumptions(v)
 
 
-def _given(value: float, pool: list[float]) -> bool:
-    return any(math.isclose(value, s, rel_tol=1e-9, abs_tol=1e-15) for s in pool)
+def _in_unit(value: float, unit: str, target: str) -> float:
+    """value convertie en target ; telle quelle si l'unité est absente ou sans rapport."""
+    try:
+        return float(UNITS.Quantity(value, unit).to(target).magnitude) if unit else value
+    except Exception:  # pint : une classe d'erreur par cause (unité inconnue, dimension, syntaxe)
+        return value
+
+
+def _given(value: float, unit: str, pool: list[Stated]) -> bool:
+    """La grandeur a été donnée, dans cette unité ou dans une autre de même dimension."""
+    return any(
+        math.isclose(value, _in_unit(x, u, unit), rel_tol=1e-6, abs_tol=1e-15) for x, u in pool
+    )
 
 
 def source_problems(
-    spec: dict[str, Any], said: list[float], base: dict[str, Any] | None
+    spec: dict[str, Any], said: list[Stated], base: dict[str, Any] | None
 ) -> list[str]:
     """Règles du copilote sur les sources d'une spécification qu'il écrit (docs/06 §3-4).
-    said : nombres des messages de l'utilisateur ; base : version précédente (valeurs et
+    said : grandeurs des messages de l'utilisateur ; base : version précédente (valeurs et
     hypothèses déjà acceptées par l'ingénieur)."""
-    kept = [q["value"] for _, q in _quantities(base) if q.get("source") == "user"]
+    kept = [(q["value"], q["unit"]) for _, q in _quantities(base) if q.get("source") == "user"]
     validated = {a["text"] for a in _assumptions(base) if a.get("status") == "validated"}
     problems = []
     for path, q in _quantities(spec):
@@ -172,10 +225,10 @@ def source_problems(
         elif (
             source == "user"
             and isinstance(q.get("value"), int | float)
-            and not _given(float(q["value"]), said + kept)
+            and not _given(float(q["value"]), str(q["unit"]), said + kept)
         ):
             problems.append(
-                f"{path} : la valeur {q['value']} ne figure pas dans les messages de "
+                f"{path} : la valeur {q['value']} {q['unit']} ne figure pas dans les messages de "
                 "l'utilisateur (source « user » : écrire la valeur et l'unité qu'il a données)"
             )
     for a in _assumptions(spec):
@@ -193,7 +246,7 @@ def source_problems(
 class Turn:
     ctx: OrgContext
     conversation: Conversation
-    said: list[float]  # nombres écrits par l'utilisateur dans la conversation
+    said: list[Stated]  # grandeurs écrites par l'utilisateur dans la conversation
     actions: list[AgentAction] = field(default_factory=list)
 
 
@@ -325,10 +378,13 @@ def _create_version(t: Turn, a: _NewVersion) -> Any:
 
 
 def _create_scenario(t: Turn, a: _NewScenario) -> Any:
+    spec = studies._version(t.ctx, a.study_version_id).spec
+    units = {path: str(q["unit"]) for path, q in _quantities(spec)}
     problems = [
-        f"{path} : la valeur {v} ne figure pas dans les messages de l'utilisateur"
+        f"{path} : la valeur {v} {units.get(path, '')} ne figure pas dans les messages de "
+        "l'utilisateur"
         for path, v in a.overrides.items()
-        if not _given(v, t.said)
+        if not _given(v, units.get(path, ""), t.said)
     ]
     if problems:
         raise _invalid(problems)
@@ -401,8 +457,14 @@ def _series_at(t: Turn, a: _Series) -> Any:
 
 
 def _start_run(t: Turn, a: _Scenario) -> Any:
-    studies._scenario(t.ctx, a.scenario_id)  # existe et appartient à l'organisation
-    return {"message": "En attente de la confirmation de l'utilisateur."}
+    scenario = studies._scenario(t.ctx, a.scenario_id)
+    version = studies._version(t.ctx, scenario.study_version_id)
+    return {
+        "message": "En attente de la confirmation de l'utilisateur.",
+        "study": studies.get_study(version.study_id, t.ctx).name,
+        "version": version.number,
+        "scenario": scenario.name,
+    }
 
 
 @dataclass(frozen=True)
@@ -485,6 +547,8 @@ def _call(turn: Turn, block: dict[str, Any]) -> dict[str, Any]:
 
 # --- Conversations -----------------------------------------------------------------------------
 
+NOTE = "[Matprocess] "  # texte de la plateforme pour le modèle, masqué dans l'interface
+
 
 def _add_user(messages: list[dict[str, Any]], blocks: list[dict[str, Any]]) -> None:
     """Ajoute au dernier message utilisateur s'il est le dernier (les rôles doivent alterner)."""
@@ -520,11 +584,6 @@ class ConversationOut(BaseModel):
     updated_at: datetime
 
 
-class MessageOut(BaseModel):
-    role: str
-    text: str
-
-
 class ActionOut(BaseModel):
     id: uuid.UUID
     tool: str
@@ -534,20 +593,20 @@ class ActionOut(BaseModel):
     created_at: datetime
 
 
+class MessageOut(BaseModel):
+    role: str
+    text: str
+    actions: list[ActionOut] = []  # outils appelés dans ce message
+    unsourced: list[str] = []  # nombres qu'aucun message ni résultat ne justifie
+
+
 class ConversationDetail(ConversationOut):
     messages: list[MessageOut]
-    actions: list[ActionOut]
 
 
 class MessageIn(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
-    page: Annotated[str, StringConstraints(max_length=300)] = ""  # page ouverte, « étude <id> »
-
-
-class ReplyOut(BaseModel):
-    text: str
-    actions: list[ActionOut]
-    unsourced: list[str]  # nombres de la réponse qu'aucun message ni résultat ne justifie
+    page: Annotated[str, StringConstraints(max_length=300)] = ""  # page ouverte, « /etudes/<id> »
 
 
 def _summary(c: Conversation) -> ConversationOut:
@@ -557,6 +616,34 @@ def _summary(c: Conversation) -> ConversationOut:
 
 def _action_out(a: AgentAction) -> ActionOut:
     return ActionOut.model_validate(a, from_attributes=True)
+
+
+def _transcript(messages: list[dict[str, Any]], actions: list[AgentAction]) -> list[MessageOut]:
+    """Conversation à afficher : le journal a une ligne par appel d'outil, dans l'ordre des
+    appels, et une ligne « answer_check » après une réponse aux nombres non justifiés."""
+    out = []
+    queue = list(actions)
+    for m in messages:
+        blocks = m["content"]
+        text = "\n".join(
+            b["text"] for b in blocks if b.get("type") == "text" and not b["text"].startswith(NOTE)
+        )
+        calls = sum(b.get("type") == "tool_use" for b in blocks)
+        done, queue = queue[:calls], queue[calls:]
+        flagged: list[str] = []
+        # Le contrôle porte sur un texte précis : une réponse sans défaut n'a pas de ligne.
+        if queue and queue[0].tool == "answer_check" and queue[0].input["text"] == text:
+            flagged = queue.pop(0).output["unsourced"]
+        if text or done:
+            out.append(
+                MessageOut(
+                    role=m["role"],
+                    text=text,
+                    actions=[_action_out(a) for a in done],
+                    unsourced=flagged,
+                )
+            )
+    return out
 
 
 @router.post("/conversations", status_code=status.HTTP_201_CREATED)
@@ -573,7 +660,11 @@ def create_conversation(ctx: Viewer) -> ConversationOut:
 def list_conversations(ctx: Viewer) -> list[ConversationOut]:
     rows = ctx.db.scalars(
         select(Conversation)
-        .where(Conversation.organization_id == ctx.org_id, Conversation.user_id == ctx.user.id)
+        .where(
+            Conversation.organization_id == ctx.org_id,
+            Conversation.user_id == ctx.user.id,
+            func.jsonb_array_length(Conversation.messages) > 0,  # premier message échoué
+        )
         .order_by(Conversation.updated_at.desc())
         .limit(30)
     )
@@ -583,18 +674,11 @@ def list_conversations(ctx: Viewer) -> list[ConversationOut]:
 @router.get("/conversations/{conversation_id}")
 def get_conversation(conversation_id: uuid.UUID, ctx: Viewer) -> ConversationDetail:
     c = _conversation(ctx, conversation_id)
-    messages = [
-        MessageOut(role=m["role"], text="\n".join(t))
-        for m in c.messages
-        if (t := [b["text"] for b in m["content"] if b.get("type") == "text"])
-    ]
     actions = ctx.db.scalars(
-        select(AgentAction)
-        .where(AgentAction.conversation_id == c.id)
-        .order_by(AgentAction.created_at)
+        select(AgentAction).where(AgentAction.conversation_id == c.id).order_by(AgentAction.id)
     )
     return ConversationDetail(
-        **_summary(c).model_dump(), messages=messages, actions=[_action_out(a) for a in actions]
+        **_summary(c).model_dump(), messages=_transcript(c.messages, list(actions))
     )
 
 
@@ -604,31 +688,41 @@ def send_message(
     body: MessageIn,
     ctx: Viewer,
     llm: Annotated[LLM, Depends(get_llm)],
-) -> ReplyOut:
+) -> MessageOut:
     # shortcut: tour synchrone (pas de flux) et transaction ouverte pendant les appels au modèle ;
     # passer au flux (SSE) quand les tours deviendront longs.
     conversation = _conversation(ctx, conversation_id, lock=True)
     messages = list(conversation.messages)
-    text = f"{body.text}\n\n[Page ouverte : {body.page}]" if body.page else body.text
-    _add_user(messages, [{"type": "text", "text": text}])
-    turn = Turn(ctx, conversation, [v for t in _texts(messages, "user") for _, v, _ in numbers(t)])
+    blocks = [{"type": "text", "text": body.text.removeprefix(NOTE)}]
+    if body.page:
+        blocks.append({"type": "text", "text": f"{NOTE}Page ouverte : {body.page}"})
+    _add_user(messages, blocks)
+    turn = Turn(ctx, conversation, [q for t in _texts(messages, "user") for q in stated(t)])
     system = SYSTEM.format(language=LANGUAGE[LOCALE.get()])
     tools = tool_schemas(ctx)
     final = ""
     for _ in range(get_settings().copilot_max_steps):
         reply = llm(system, messages, tools)
         usage = reply.get("usage", {})
-        conversation.input_tokens += int(usage.get("input_tokens", 0))
+        conversation.input_tokens += sum(
+            int(usage.get(k) or 0)
+            for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+        )
         conversation.output_tokens += int(usage.get("output_tokens", 0))
         content = reply.get("content", [])
-        messages.append({"role": "assistant", "content": content})
         final = "\n".join(b["text"] for b in content if b.get("type") == "text")
         calls = [b for b in content if b.get("type") == "tool_use"]
         if not calls:
+            if not final:  # refus, ou réponse coupée pendant la réflexion
+                final = "Le copilote n'a pas pu terminer sa réponse. Reformulez votre demande."
+                content = [{"type": "text", "text": final}]
+            messages.append({"role": "assistant", "content": content})
             break
+        messages.append({"role": "assistant", "content": content})
         messages.append({"role": "user", "content": [_call(turn, b) for b in calls]})
     else:
-        final = (final + "\n\n" if final else "") + "(Limite d'étapes atteinte pour ce message.)"
+        final = "Limite d'étapes atteinte pour ce message. Écrivez « continue » pour poursuivre."
+        messages.append({"role": "assistant", "content": [{"type": "text", "text": final}]})
     pool = [
         v
         for t in [*_texts(messages, "user"), *_texts(messages, "user", "tool_result")]
@@ -651,7 +745,12 @@ def send_message(
     conversation.messages = messages
     conversation.updated_at = now()
     ctx.db.flush()
-    return ReplyOut(text=final, actions=[_action_out(a) for a in turn.actions], unsourced=flagged)
+    return MessageOut(
+        role="assistant",
+        text=final,
+        actions=[_action_out(a) for a in turn.actions],
+        unsourced=flagged,
+    )
 
 
 def _pending(ctx: OrgContext, action_id: uuid.UUID) -> AgentAction:
@@ -675,7 +774,7 @@ def _note(ctx: OrgContext, action: AgentAction, text: str) -> None:
     """Informe le modèle, au tour suivant, de la décision de l'utilisateur."""
     conversation = _conversation(ctx, action.conversation_id, lock=True)
     messages = list(conversation.messages)
-    _add_user(messages, [{"type": "text", "text": text}])
+    _add_user(messages, [{"type": "text", "text": NOTE + text}])
     conversation.messages = messages
     conversation.updated_at = action.decided_at = now()
 
@@ -686,7 +785,7 @@ def confirm_action(action_id: uuid.UUID, ctx: Runner) -> studies.RunSummary:
     run = studies.start_run(uuid.UUID(action.input["scenario_id"]), ctx)
     action.status = "confirmed"
     action.output = {**(action.output or {}), "run_id": str(run.id)}
-    _note(ctx, action, f"[Confirmé par l'utilisateur] run {run.id} mis en file.")
+    _note(ctx, action, f"Lancement confirmé par l'utilisateur : run {run.id} mis en file.")
     return run
 
 
@@ -694,4 +793,4 @@ def confirm_action(action_id: uuid.UUID, ctx: Runner) -> studies.RunSummary:
 def cancel_action(action_id: uuid.UUID, ctx: Viewer) -> None:
     action = _pending(ctx, action_id)
     action.status = "cancelled"
-    _note(ctx, action, f"[Annulé par l'utilisateur] lancement demandé (action {action.id}).")
+    _note(ctx, action, f"Lancement refusé par l'utilisateur (action {action.id}).")

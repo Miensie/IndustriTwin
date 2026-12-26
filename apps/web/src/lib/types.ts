@@ -171,3 +171,22 @@ export type LibraryRun = RunDetail & { model: ModelCard };
 export const isLibraryStudy = (s: StudyDetail): s is LibraryStudy =>
   s.model !== null;
 export const isLibraryRun = (r: RunDetail): r is LibraryRun => r.model !== null;
+
+export type CopilotAction = {
+  id: string;
+  tool: string;
+  input: Record<string, unknown>;
+  output: Record<string, unknown> | unknown[] | null;
+  status: "done" | "error" | "pending" | "confirmed" | "cancelled";
+};
+
+export type ConversationSummary = { id: string; title: string; updated_at: string };
+
+export type Conversation = ConversationSummary & {
+  messages: {
+    role: "user" | "assistant";
+    text: string;
+    actions: CopilotAction[];
+    unsourced: string[];
+  }[];
+};

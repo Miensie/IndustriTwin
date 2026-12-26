@@ -35,6 +35,9 @@ select = ["E", "F", "W", "I", "B", "UP", "N", "S", "RUF"]
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "S105", "S106"]  # mots de passe factices des tests
 "packages/engine-fem/**" = ["N806"]  # notation des éléments finis : matrices K, M, F, champs T, U
+# Écriture des nombres et des unités par l'utilisateur (× ⁻⁴ µ) : caractères voulus.
+"apps/api/src/industria_api/copilot.py" = ["RUF001"]
+"apps/api/tests/test_copilot.py" = ["RUF001"]
 "apps/api/src/industria_api/messages_en.py" = ["E501", "RUF001"]  # catalogue : une traduction par ligne, guillemets typographiques
 
 [tool.pytest.ini_options]

@@ -33,7 +33,8 @@ class Settings(BaseSettings):
     run_network_isolation: Literal["required", "best_effort"] = "required"
     # Copilote (docs/v2-simulation/06) : sans clé, le copilote répond « non configuré ».
     anthropic_api_key: str | None = None
-    copilot_model: str = "claude-sonnet-5-5"
+    anthropic_url: str = "https://api.anthropic.com/v1/messages"  # remplacée en test e2e
+    copilot_model: str = "claude-sonnet-5-6"
     copilot_max_steps: int = 12  # appels au modèle par message de l'utilisateur
 
 

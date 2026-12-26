@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { CopilotPanel } from "@/components/CopilotPanel";
 import { api, useResource } from "@/lib/client";
 import { LanguageSwitch, useT } from "@/lib/i18n/client";
 import { msg } from "@/lib/i18n/core";
@@ -17,27 +18,36 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const { t } = useT();
+  const [copilot, setCopilot] = useState(false);
   const { data: me } = useResource<Me>("/me");
   const org = me?.memberships.find(
     (m) => m.organization_id === me.active_organization_id,
   );
   return (
     <>
-      <header className="sticky top-0 z-10 flex h-14 items-center justify-between gap-4 border-b border-border-subtle bg-surface px-4">
+      <header className="sticky top-0 z-10 flex h-14 items-center justify-between gap-2 border-b border-border-subtle bg-surface px-4">
         <Link href="/projets" className="font-semibold tracking-wide">
           Matprocess
         </Link>
-        <div className="flex items-center gap-3 text-sm">
+        <div className="flex items-center gap-1 text-sm sm:gap-3">
           {org && (
             <span className="hidden text-text-muted sm:inline">
               {org.organization_name}
             </span>
           )}
-          {me && <span>{me.name}</span>}
+          {me && <span className="hidden sm:inline">{me.name}</span>}
+          <button
+            type="button"
+            aria-expanded={copilot}
+            className="min-h-9 rounded-md border border-border-input px-2 sm:px-3"
+            onClick={() => setCopilot(!copilot)}
+          >
+            {t("Copilote")}
+          </button>
           <LanguageSwitch />
           <button
             type="button"
-            className="min-h-9 rounded-md border border-border-input px-3"
+            className="min-h-9 rounded-md border border-border-input px-2 sm:px-3"
             onClick={async () => {
               await api("/auth/logout", { method: "POST" }).catch(
                 () => undefined,
@@ -74,6 +84,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main id="contenu" className="min-w-0 flex-1 p-4 md:p-6">
           {children}
         </main>
+        {copilot && <CopilotPanel onClose={() => setCopilot(false)} />}
       </div>
     </>
   );

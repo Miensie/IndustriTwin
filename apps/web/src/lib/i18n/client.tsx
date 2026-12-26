@@ -34,7 +34,7 @@ export function LanguageSwitch() {
     <button
       type="button"
       lang={other}
-      className="min-h-9 rounded-md border border-border-input px-3 text-sm"
+      className="min-h-9 rounded-md border border-border-input px-2 text-sm sm:px-3"
       onClick={() => {
         document.cookie = `${COOKIE}=${other}; path=/; max-age=31536000; samesite=lax`;
         router.refresh();

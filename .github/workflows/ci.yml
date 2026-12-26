@@ -82,6 +82,10 @@ jobs:
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       # Mots de passe jetables, valables seulement dans le conteneur éphémère de la CI.
+      # Copilote : modèle scripté lancé par le test (apps/web/e2e/copilot-model.ts).
+      ANTHROPIC_API_KEY: factice
+      ANTHROPIC_URL: http://127.0.0.1:8099/v1/messages
+      E2E_COPILOT: "1"
       DATABASE_URL: postgresql+psycopg://industria_app:ci-app@127.0.0.1:5432/industria
       DATABASE_ADMIN_URL: postgresql+psycopg://industria_owner:ci-owner@127.0.0.1:5432/industria
       COOKIE_SECURE: "false"
