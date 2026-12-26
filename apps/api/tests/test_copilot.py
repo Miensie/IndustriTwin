@@ -223,6 +223,11 @@ def test_user_values_are_compared_with_their_unit(
     assert (copilot.source_problems({"x": q(value, unit)}, copilot.stated(text), None) == []) is ok
 
 
+def test_the_origin_is_not_an_invented_value() -> None:
+    spec = {"threshold": {"position": q(0, "m"), "value": q(0, "degC")}}
+    assert len(copilot.source_problems(spec, [], None)) == 1  # 0 °C, lui, doit être donné
+
+
 def test_an_empty_model_reply_does_not_block_the_conversation(
     register: Register, llm: ScriptedLLM
 ) -> None:

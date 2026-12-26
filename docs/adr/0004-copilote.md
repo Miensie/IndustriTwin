@@ -23,6 +23,7 @@ rien sans accord. Cette ADR couvre la partie serveur (1.10a) et le panneau du si
 | 7 | **Conversations privées à leur auteur** (RLS organisation + utilisateur), journal `agent_actions` d'une ligne par appel d'outil | Traçabilité de chaque action du copilote |
 | 8 | **Panneau latéral de l'espace connecté** : il reste ouvert d'une page à l'autre, montre chaque action, les valeurs écrites avec leur source, les nombres sans origine et le bouton de confirmation | L'ingénieur vérifie avant de lancer |
 | 9 | **Délai du proxy Next porté à 10 min** (`experimental.proxyTimeout`) | La limite par défaut de 30 s couperait un tour du copilote ; l'hébergeur devra accepter la même durée |
+| 10 | **Banc d'essai séparé** (`apps/api/tests/bench_copilot.py`) : D1 à D6 et 5 cas pièges avec le vrai modèle, lancé à la main, plafonné par `BENCH_MAX_USD` | Payant, donc hors CI ; énoncés et résultats attendus vérifiés sans modèle par `test_copilot_bench.py` |
 
 ## Limites connues
 

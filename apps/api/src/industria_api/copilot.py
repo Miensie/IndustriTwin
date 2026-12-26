@@ -225,6 +225,7 @@ def source_problems(
         elif (
             source == "user"
             and isinstance(q.get("value"), int | float)
+            and not (q["value"] == 0 and path.endswith("position"))  # centre ou bord : repère
             and not _given(float(q["value"]), str(q["unit"]), said + kept)
         ):
             problems.append(

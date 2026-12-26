@@ -36,3 +36,6 @@ Thumbs.db
 
 # E-mails déposés par les tests de bout en bout
 .outbox/
+
+# Bilan du banc d'essai du copilote (apps/api/tests/bench_copilot.py)
+bench-copilote.md
