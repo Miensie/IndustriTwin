@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "API d'INDUSTRIA TWIN (monolithe modulaire FastAPI)."
 requires-python = ">=3.14,<3.15"
 dependencies = [
-    "fastapi>=0.115",
+    "fastapi>=0.168.4",
     "uvicorn[standard]>=0.34",
     "sim-core",
     "engine-fem",
