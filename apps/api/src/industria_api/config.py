@@ -32,9 +32,12 @@ class Settings(BaseSettings):
     # même si le noyau le refuse (développement, CI) ; l'isolement obtenu est noté dans le run.
     run_network_isolation: Literal["required", "best_effort"] = "required"
     # Copilote (docs/v2-simulation/06) : sans clé, le copilote répond « non configuré ».
+    # Le nom du modèle choisit le fournisseur : gemini-* (Google) ou claude-* (Anthropic).
+    copilot_model: str = "gemini-3.8-flash"
+    gemini_api_key: str | None = None
+    gemini_url: str = "https://generativelanguage.googleapis.com/v1beta/models"
     anthropic_api_key: str | None = None
     anthropic_url: str = "https://api.anthropic.com/v1/messages"  # remplacée en test e2e
-    copilot_model: str = "claude-sonnet-5-6"
     copilot_max_steps: int = 12  # appels au modèle par message de l'utilisateur
 
 

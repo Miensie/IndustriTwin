@@ -83,6 +83,7 @@ jobs:
     env:
       # Mots de passe jetables, valables seulement dans le conteneur éphémère de la CI.
       # Copilote : modèle scripté lancé par le test (apps/web/e2e/copilot-model.ts).
+      COPILOT_MODEL: claude-sonnet-5-6
       ANTHROPIC_API_KEY: factice
       ANTHROPIC_URL: http://127.0.0.1:8099/v1/messages
       E2E_COPILOT: "1"

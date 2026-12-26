@@ -16,6 +16,7 @@ import json
 import logging
 import math
 import re
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -51,51 +52,180 @@ Runner = Annotated[OrgContext, Depends(require(Permission.RUN_SIMULATIONS))]
 LLM = Callable[[str, list[dict[str, Any]], list[dict[str, Any]]], dict[str, Any]]
 
 
+MAX_WAIT_S = 60.0  # attente maximale demandée par le fournisseur avant un nouvel essai
+RETRIES = 3
+
+
+def _post(url: str, headers: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
+    """Appel JSON au fournisseur du modèle ; limite par minute ou surcharge : attend et réessaie."""
+    request = urllib.request.Request(  # noqa: S310  # adresse de la configuration du serveur
+        url,
+        data=json.dumps(body).encode(),
+        headers={"content-type": "application/json", **headers},
+        method="POST",
+    )
+    for attempt in range(RETRIES + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=300) as response:  # noqa: S310
+                reply: dict[str, Any] = json.load(response)
+                return reply
+        except urllib.error.HTTPError as e:
+            error = e.read().decode(errors="replace")
+            log.warning("copilote : HTTP %s : %s", e.code, error[:1000])
+            # Quota du jour épuisé (offre gratuite de Google) : attendre ne sert à rien.
+            if e.code in (429, 500, 503, 529) and "PerDay" not in error and attempt < RETRIES:
+                asked = re.search(r'"retryDelay":\s*"([\d.]+)s"', error)
+                delay = float(asked.group(1)) + 1 if asked else 5.0 * 2**attempt
+                if delay <= MAX_WAIT_S:
+                    time.sleep(delay)
+                    continue
+            if e.code == 429:
+                raise HTTPException(
+                    status.HTTP_429_TOO_MANY_REQUESTS,
+                    "Quota du modèle de langage atteint. Réessayez plus tard.",
+                ) from e
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+            log.warning("copilote : %s", e)
+        break
+    raise HTTPException(
+        status.HTTP_502_BAD_GATEWAY, "Le copilote ne répond pas. Réessayez dans un instant."
+    )
+
+
 def anthropic_llm(
     system: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
 ) -> dict[str, Any]:
     """Un appel à l'API Messages d'Anthropic. Deux points de cache : les outils et la consigne
     (identiques à chaque appel), puis la conversation (relue à chaque étape)."""
     s = get_settings()
-    *before, last = messages
-    *blocks, end = last["content"]
-    cached = {**last, "content": [*blocks, {**end, "cache_control": {"type": "ephemeral"}}]}
-    body = {
-        "model": s.copilot_model,
-        "max_tokens": 16000,  # réflexion du modèle comprise
-        "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-        "tools": tools,
-        "messages": [*before, cached],
-    }
-    request = urllib.request.Request(  # noqa: S310  # adresse de la configuration du serveur
+    # Une conversation commencée avec Gemini porte ses signatures, refusées ici.
+    messages = [
+        {**m, "content": [{k: v for k, v in b.items() if k != SIGNATURE} for b in m["content"]]}
+        for m in messages
+    ]
+    messages[-1]["content"][-1]["cache_control"] = {"type": "ephemeral"}
+    return _post(
         s.anthropic_url,
-        data=json.dumps(body).encode(),
-        headers={
-            "x-api-key": s.anthropic_api_key or "",
-            "anthropic-version": "2026-10-21",
-            "content-type": "application/json",
+        {"x-api-key": s.anthropic_api_key or "", "anthropic-version": "2026-10-21"},
+        {
+            "model": s.copilot_model,
+            "max_tokens": 16000,  # réflexion du modèle comprise
+            "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+            "tools": tools,
+            "messages": messages,
         },
-        method="POST",
     )
-    try:
-        with urllib.request.urlopen(request, timeout=300) as response:  # noqa: S310
-            reply: dict[str, Any] = json.load(response)
-            return reply
-    except urllib.error.HTTPError as e:
-        log.warning("copilote : HTTP %s : %s", e.code, e.read()[:500])
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
-        log.warning("copilote : %s", e)
-    raise HTTPException(
-        status.HTTP_502_BAD_GATEWAY, "Le copilote ne répond pas. Réessayez dans un instant."
+
+
+SIGNATURE = "gemini_signature"  # thoughtSignature : à rendre telle quelle, sinon erreur 400
+
+
+def _gemini_parts(content: list[dict[str, Any]], names: dict[str, str]) -> list[dict[str, Any]]:
+    """Blocs d'un message enregistré (format d'Anthropic) → parts de Gemini. names : outil de
+    chaque appel, complété au passage (une réponse d'outil doit le rappeler)."""
+    parts: list[dict[str, Any]] = []
+    for b in content:
+        if b["type"] == "text":
+            part: dict[str, Any] = {"text": b["text"]}
+        elif b["type"] == "tool_use":
+            names[b["id"]] = b["name"]
+            part = {"functionCall": {"id": b["id"], "name": b["name"], "args": b["input"]}}
+        elif b["type"] == "tool_result":
+            # Résultat laissé en texte JSON : Gemini donne un sens spécial aux clés « $ref », que
+            # contient le schéma des études.
+            key = "error" if b.get("is_error") else "result"
+            call = {"id": b["tool_use_id"], "name": names[b["tool_use_id"]]}
+            part = {"functionResponse": {**call, "response": {key: b["content"]}}}
+        else:
+            continue  # réflexion d'un autre fournisseur
+        if SIGNATURE in b:
+            part["thoughtSignature"] = b[SIGNATURE]
+        parts.append(part)
+    return parts
+
+
+def gemini_llm(
+    system: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Un appel à l'API Gemini (generateContent), traduit depuis et vers le format des messages
+    enregistrés, celui d'Anthropic."""
+    s = get_settings()
+    names: dict[str, str] = {}
+    reply = _post(
+        f"{s.gemini_url}/{s.copilot_model}:generateContent",
+        {"x-goog-api-key": s.gemini_api_key or ""},
+        {
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [
+                {
+                    "role": "model" if m["role"] == "assistant" else "user",
+                    "parts": _gemini_parts(m["content"], names),
+                }
+                for m in messages
+            ],
+            "tools": [
+                {
+                    "functionDeclarations": [
+                        {
+                            "name": t["name"],
+                            "description": t["description"],
+                            "parametersJsonSchema": t["input_schema"],
+                        }
+                        for t in tools
+                    ]
+                }
+            ],
+            "generationConfig": {"maxOutputTokens": 32000},  # réflexion du modèle comprise
+        },
     )
+    candidate = (reply.get("candidates") or [{}])[0]
+    content: list[dict[str, Any]] = []
+    for part in candidate.get("content", {}).get("parts", []):
+        if part.get("thought"):
+            continue
+        if "functionCall" in part:
+            call = part["functionCall"]
+            block = {
+                "type": "tool_use",
+                "id": call.get("id") or f"call_{uuid.uuid4().hex}",
+                "name": call["name"],
+                "input": call.get("args") or {},
+            }
+        elif part.get("text"):
+            block = {"type": "text", "text": part["text"]}
+        else:
+            continue
+        if "thoughtSignature" in part:
+            block[SIGNATURE] = part["thoughtSignature"]
+        content.append(block)
+    if not content:  # blocage, appel d'outil mal formé, limite de longueur
+        log.warning(
+            "copilote : réponse vide : %s %s",
+            candidate.get("finishReason"),
+            reply.get("promptFeedback"),
+        )
+    usage = reply.get("usageMetadata", {})
+    cached = usage.get("cachedContentTokenCount", 0)
+    return {
+        "content": content,
+        "usage": {
+            "input_tokens": usage.get("promptTokenCount", 0) - cached,
+            "cache_read_input_tokens": cached,
+            "output_tokens": usage.get("candidatesTokenCount", 0)
+            + usage.get("thoughtsTokenCount", 0),
+        },
+    }
 
 
 def get_llm() -> LLM:
-    if not get_settings().anthropic_api_key:
+    """Fournisseur choisi par le nom du modèle (COPILOT_MODEL)."""
+    s = get_settings()
+    gemini = s.copilot_model.startswith("gemini")
+    if not (s.gemini_api_key if gemini else s.anthropic_api_key):
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "Copilote non configuré sur ce serveur."
         )
-    return anthropic_llm
+    return gemini_llm if gemini else anthropic_llm
 
 
 # --- Garde-fous sur les nombres ----------------------------------------------------------------

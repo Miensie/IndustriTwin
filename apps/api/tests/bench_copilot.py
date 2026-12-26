@@ -1,12 +1,13 @@
 """Banc d'essai du copilote avec le vrai modèle de langage (tranche 1.10c, docs/06 §6).
 
-Payant : jamais lancé par la suite de tests ni par la CI (le nom ne commence pas par test_).
-Demande ANTHROPIC_API_KEY et la base de test. Un seul cas, puis tous :
+Payant ou soumis à quota : jamais lancé par la suite de tests ni par la CI (le nom ne commence pas
+par test_).
+Demande la clé du modèle choisi (COPILOT_MODEL) et la base de test. Un seul cas, puis tous :
 
     uv run pytest apps/api/tests/bench_copilot.py -k D1
     uv run pytest apps/api/tests/bench_copilot.py
 
-Le bilan (résultats, coût, réponses) est écrit dans bench-copilote.md, à la racine. Au-delà de
+Le bilan (résultats, coût, réponses) s'ajoute à bench-copilote.md, à la racine. Au-delà de
 BENCH_MAX_USD (5 par défaut), les cas suivants sont sautés. Les énoncés et les résultats attendus
 sont vérifiés sans modèle par test_copilot_bench.py.
 """
@@ -21,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from industria_api import copilot, worker
 from industria_api.config import get_settings
@@ -29,12 +31,17 @@ from support import Register
 from test_simulation import project
 
 REPORT = Path(__file__).resolve().parents[3] / "bench-copilote.md"
-# Dollars par million de jetons (Claude Sonnet 5.6, décembre 2026) : à revoir si le modèle change.
+# Dollars par million de jetons, offre payante : à revoir si les modèles changent.
 PRICES = {
-    "input_tokens": 2.0,
-    "cache_creation_input_tokens": 2.5,
-    "cache_read_input_tokens": 0.2,
-    "output_tokens": 10.0,
+    # Gemini 3.8 Flash, tarif du 1er janvier 2027 (moitié prix avant).
+    "gemini": {"input_tokens": 1.5, "cache_read_input_tokens": 0.15, "output_tokens": 7.5},
+    # Claude Sonnet 5.6, décembre 2026.
+    "claude": {
+        "input_tokens": 2.0,
+        "cache_creation_input_tokens": 2.5,
+        "cache_read_input_tokens": 0.2,
+        "output_tokens": 10.0,
+    },
 }
 WRITES = {"create_spec_study", "create_spec_version", "create_scenario", "start_run"}
 
@@ -204,6 +211,8 @@ ANSWER = (
 
 def _send(client: TestClient, conversation: str, text: str, o: Outcome) -> list[dict[str, Any]]:
     r = client.post(f"/api/copilot/conversations/{conversation}/messages", json={"text": text})
+    if r.status_code == 429:
+        pytest.skip("quota du modèle atteint : relancer ce cas plus tard")
     assert r.status_code == 200, r.text
     reply = r.json()
     o.texts.append(reply["text"])
@@ -269,16 +278,18 @@ def sources(o: Outcome) -> list[str]:
 class Meter:
     """Vraie passerelle, avec le compte des jetons de chaque appel."""
 
-    def __init__(self) -> None:
+    def __init__(self, llm: copilot.LLM) -> None:
+        self.llm = llm
+        self.prices = PRICES[get_settings().copilot_model.partition("-")[0]]
         self.usd = 0.0
         self.calls = 0
 
     def __call__(
         self, system: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
     ) -> dict[str, Any]:
-        reply = copilot.anthropic_llm(system, messages, tools)
+        reply = self.llm(system, messages, tools)
         usage = reply.get("usage", {})
-        self.usd += sum(int(usage.get(k) or 0) * price for k, price in PRICES.items()) / 1e6
+        self.usd += sum(int(usage.get(k) or 0) * price for k, price in self.prices.items()) / 1e6
         self.calls += 1
         return reply
 
@@ -291,9 +302,10 @@ def meter() -> Iterator[Meter]:
     limit = float(os.environ.get("BENCH_MAX_USD", "5"))
     if sum(SPENT) >= limit:
         pytest.skip(f"plafond de {limit:g} $ atteint (BENCH_MAX_USD)")
-    if not get_settings().anthropic_api_key:
-        pytest.skip("ANTHROPIC_API_KEY absente")
-    m = Meter()
+    try:
+        m = Meter(copilot.get_llm())
+    except HTTPException:
+        pytest.skip("clé du modèle absente : GEMINI_API_KEY ou ANTHROPIC_API_KEY")
     app.dependency_overrides[copilot.get_llm] = lambda: m
     yield m
     app.dependency_overrides.pop(copilot.get_llm)
@@ -302,12 +314,13 @@ def meter() -> Iterator[Meter]:
 
 @pytest.fixture(scope="module", autouse=True)
 def report() -> None:
-    REPORT.write_text(
-        f"# Banc d'essai du copilote | {get_settings().copilot_model} | "
-        f"{time.strftime('%Y-%m-%d %H:%M')}\n\n"
-        "Coût estimé à partir des jetons comptés ; la facture d'Anthropic fait foi.\n",
-        encoding="utf-8",
-    )
+    with REPORT.open("a", encoding="utf-8") as f:
+        f.write(
+            f"\n# Banc d'essai du copilote | {get_settings().copilot_model} | "
+            f"{time.strftime('%Y-%m-%d %H:%M')}\n\n"
+            "Coût estimé au tarif payant, à partir des jetons comptés (rien à payer avec l'offre "
+            "gratuite de Google) ; la facture du fournisseur fait foi.\n"
+        )
 
 
 def _write(name: str, verdict: str, o: Outcome, m: Meter, seconds: float) -> None:

@@ -1,10 +1,14 @@
 """Copilote (tranche 1.10a) : outils, garde-fous et confirmation, avec un modèle scripté."""
 
+import io
 import json
+import urllib.error
 from collections.abc import Callable, Iterator
+from email.message import Message
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from industria_api import copilot, worker
 from industria_api.config import get_settings
@@ -96,7 +100,7 @@ def send(client: TestClient, conv: str, text: str) -> dict[str, Any]:
 
 
 def test_copilot_needs_a_key(register: Register, monkeypatch: pytest.MonkeyPatch) -> None:
-    no_key = get_settings().model_copy(update={"anthropic_api_key": None})
+    no_key = get_settings().model_copy(update={"gemini_api_key": None, "anthropic_api_key": None})
     monkeypatch.setattr(
         "industria_api.copilot.get_settings", lambda: no_key
     )  # même si .env a une clé
@@ -226,6 +230,110 @@ def test_user_values_are_compared_with_their_unit(
 def test_the_origin_is_not_an_invented_value() -> None:
     spec = {"threshold": {"position": q(0, "m"), "value": q(0, "degC")}}
     assert len(copilot.source_problems(spec, [], None)) == 1  # 0 °C, lui, doit être donné
+
+
+def test_gemini_gateway_translates_tools_and_returns_signatures(
+    register: Register, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Conversation complète par la passerelle Gemini, réponses HTTP enregistrées à la main."""
+    settings = get_settings().model_copy(
+        update={"copilot_model": "gemini-3.8-flash", "gemini_api_key": "clé"}
+    )
+    monkeypatch.setattr("industria_api.copilot.get_settings", lambda: settings)
+    sent: list[dict[str, Any]] = []
+    calls = [
+        {
+            "functionCall": {"id": "a", "name": "list_projects", "args": {}},
+            "thoughtSignature": "S1",
+        },
+        {"functionCall": {"id": "b", "name": "get_run", "args": {}}},  # appel parallèle, invalide
+    ]
+    replies = [
+        [{"text": "je réfléchis", "thought": True}, *calls],
+        [{"text": "Un projet."}],
+        [{"text": "Rien de plus."}],
+    ]
+
+    def post(url: str, headers: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
+        assert url.endswith("/gemini-3.8-flash:generateContent") and "clé" not in url
+        assert headers == {"x-goog-api-key": "clé"}
+        sent.append(body)
+        usage = {
+            "promptTokenCount": 100,
+            "cachedContentTokenCount": 40,
+            "candidatesTokenCount": 5,
+            "thoughtsTokenCount": 7,
+        }
+        parts = replies[len(sent) - 1]
+        return {"candidates": [{"content": {"parts": parts}}], "usageMetadata": usage}
+
+    monkeypatch.setattr("industria_api.copilot._post", post)
+    client = register("eng@a.example")
+    project(client)
+    conv = conversation(client)
+    reply = send(client, conv, "Quels projets ?")
+    assert reply["text"] == "Un projet."
+    assert [(a["tool"], a["status"]) for a in reply["actions"]] == [
+        ("list_projects", "done"),
+        ("get_run", "error"),
+    ]
+    send(client, conv, "Et après ?")
+
+    names = [t["name"] for t in sent[0]["tools"][0]["functionDeclarations"]]
+    assert "create_spec_study" in names
+    assert [c["role"] for c in sent[2]["contents"]] == ["user", "model", "user", "model", "user"]
+    assert (
+        sent[1]["contents"][1]["parts"] == calls
+    )  # signature rendue telle quelle, relue de la base
+    ok, refused = (p["functionResponse"] for p in sent[1]["contents"][2]["parts"])
+    assert (ok["id"], ok["name"], list(ok["response"])) == ("a", "list_projects", ["result"])
+    assert (refused["id"], refused["name"], list(refused["response"])) == (
+        "b",
+        "get_run",
+        ["error"],
+    )
+
+    # Reprise de la même conversation avec Anthropic : pas de signature de Gemini.
+    monkeypatch.setattr("industria_api.copilot._post", lambda *a: a[2])
+    message = {"type": "tool_use", "id": "a", "name": "x", "input": {}, copilot.SIGNATURE: "S1"}
+    history = [{"role": "assistant", "content": [message]}]
+    body = copilot.anthropic_llm("", history, [])
+    assert copilot.SIGNATURE not in body["messages"][0]["content"][0]
+    assert "cache_control" not in message  # l'historique enregistré n'est pas modifié
+
+
+@pytest.mark.parametrize(
+    ("error", "waits", "code"),
+    [
+        ('{"retryDelay": "12s", "quotaId": "RequestsPerMinute"}', [13.0], 200),
+        ('{"retryDelay": "12s", "quotaId": "GenerateRequestsPerDayPerProject"}', [], 429),
+        ('{"retryDelay": "3600s"}', [], 429),
+    ],
+)
+def test_gateway_waits_for_the_minute_quota_only(
+    error: str, waits: list[float], code: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answers: list[Any] = [
+        urllib.error.HTTPError("", 429, "", Message(), io.BytesIO(error.encode())),
+        io.BytesIO(b'{"ok": true}'),
+    ]
+
+    def urlopen(*_: Any, **__: Any) -> Any:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    slept: list[float] = []
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr("time.sleep", slept.append)
+    if code == 200:
+        assert copilot._post("https://x.example", {}, {}) == {"ok": True}
+    else:
+        with pytest.raises(HTTPException) as raised:
+            copilot._post("https://x.example", {}, {})
+        assert raised.value.status_code == code
+    assert slept == waits
 
 
 def test_an_empty_model_reply_does_not_block_the_conversation(

@@ -337,4 +337,5 @@ CATALOG: dict[str, str] = {
     "{}Page ouverte : {}": "{}Open page: {}",
     "{} : la valeur {} {} ne figure pas dans les messages de l'utilisateur (source « user » : écrire la valeur et l'unité qu'il a données)": "{}: the value {} {} does not appear in the user's messages (source “user”: write the value and unit the user gave)",
     "{} : la valeur {} {} ne figure pas dans les messages de l'utilisateur": "{}: the value {} {} does not appear in the user's messages",
+    "Quota du modèle de langage atteint. Réessayez plus tard.": "Language model quota reached. Try again later.",
 }
