@@ -18,7 +18,7 @@ members = ["packages/sim-core", "packages/engine-fem", "apps/api"]
 [dependency-groups]
 dev = [
     "pytest>=8",
-    "hypothesis>=6",
+    "hypothesis>=6.177.3",
     "mypy>=1.15",
     "ruff>=0.11",
     "httpx2",
